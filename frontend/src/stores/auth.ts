@@ -1,0 +1,2 @@
+import {defineStore} from 'pinia';import {api} from '../api';
+export const useAuth=defineStore('auth',{state:()=>({user:JSON.parse(localStorage.getItem('user')||'null')}),actions:{async login(username:string,password:string){const r:any=await api.login({username,password});localStorage.setItem('token',r.data.token);localStorage.setItem('user',JSON.stringify(r.data));this.user=r.data},logout(){localStorage.clear();window.location.href='/login'}}})

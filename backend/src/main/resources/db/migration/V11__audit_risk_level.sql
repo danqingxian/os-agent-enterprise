@@ -1,0 +1,3 @@
+ALTER TABLE audit_logs
+ADD COLUMN risk_level VARCHAR(16) NOT NULL DEFAULT '低'
+AFTER ip;

@@ -1,0 +1,222 @@
+CREATE TABLE IF NOT EXISTS users (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  username VARCHAR(64) NOT NULL UNIQUE,
+  password_hash VARCHAR(128) NOT NULL,
+  display_name VARCHAR(128),
+  status VARCHAR(16) NOT NULL DEFAULT 'ENABLED',
+  last_login_at DATETIME,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS roles (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  role_code VARCHAR(64) NOT NULL UNIQUE,
+  role_name VARCHAR(128) NOT NULL,
+  description TEXT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS permissions (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  perm_code VARCHAR(128) NOT NULL UNIQUE,
+  perm_name VARCHAR(128),
+  resource_type VARCHAR(64),
+  action VARCHAR(64)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS user_roles (user_id BIGINT NOT NULL, role_id BIGINT NOT NULL, PRIMARY KEY(user_id, role_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS role_permissions (role_id BIGINT NOT NULL, permission_id BIGINT NOT NULL, PRIMARY KEY(role_id, permission_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS nodes (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  node_name VARCHAR(128) NOT NULL,
+  host VARCHAR(255) NOT NULL,
+  os_version VARCHAR(128),
+  arch VARCHAR(64),
+  executor_version VARCHAR(64),
+  status VARCHAR(32) DEFAULT 'ONLINE',
+  last_heartbeat_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS executor_accounts (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  node_id BIGINT,
+  account_name VARCHAR(64) NOT NULL,
+  privilege_scope TEXT,
+  sudo_profile TEXT,
+  status VARCHAR(16) DEFAULT 'ENABLED'
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS agent_sessions (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  node_id BIGINT NOT NULL,
+  title VARCHAR(255),
+  model_name VARCHAR(128),
+  status VARCHAR(32) DEFAULT 'OPEN',
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  closed_at DATETIME
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS agent_messages (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  session_id BIGINT NOT NULL,
+  role VARCHAR(32) NOT NULL,
+  content TEXT NOT NULL,
+  evidence_json TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS agent_runs (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  session_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  node_id BIGINT NOT NULL,
+  raw_input TEXT NOT NULL,
+  status VARCHAR(32) NOT NULL,
+  input_risk_json TEXT,
+  intent_json TEXT,
+  context_json TEXT,
+  plan_json TEXT,
+  final_answer TEXT,
+  trace_id VARCHAR(64),
+  started_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS task_steps (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  run_id BIGINT NOT NULL,
+  step_key VARCHAR(64),
+  agent_name VARCHAR(128),
+  status VARCHAR(32),
+  input_hash VARCHAR(128),
+  output_hash VARCHAR(128),
+  summary TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS tools (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(128) NOT NULL,
+  version VARCHAR(32) NOT NULL,
+  title VARCHAR(128),
+  description TEXT,
+  category VARCHAR(64),
+  risk_level VARCHAR(16) NOT NULL,
+  mode VARCHAR(32) NOT NULL,
+  input_schema TEXT NOT NULL,
+  output_schema TEXT,
+  executor_account VARCHAR(64) NOT NULL,
+  approval_required BOOLEAN DEFAULT FALSE,
+  enabled BOOLEAN DEFAULT TRUE,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_name_version (name, version)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS safety_policies (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  policy_code VARCHAR(64) UNIQUE NOT NULL,
+  name VARCHAR(128),
+  severity VARCHAR(16) NOT NULL,
+  action VARCHAR(32) NOT NULL,
+  rule_json TEXT NOT NULL,
+  enabled BOOLEAN DEFAULT TRUE,
+  version VARCHAR(32),
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS safety_decisions (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  run_id BIGINT NOT NULL,
+  invocation_id BIGINT,
+  decision VARCHAR(32) NOT NULL,
+  risk_level VARCHAR(16) NOT NULL,
+  matched_policies TEXT,
+  reason TEXT NOT NULL,
+  policy_version VARCHAR(32),
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS tool_invocations (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  run_id BIGINT NOT NULL,
+  tool_id BIGINT NOT NULL,
+  node_id BIGINT NOT NULL,
+  args_json TEXT NOT NULL,
+  stdout_hash VARCHAR(128),
+  stderr_hash VARCHAR(128),
+  exit_code INTEGER,
+  duration_ms INTEGER,
+  status VARCHAR(32) NOT NULL,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS approval_orders (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  run_id BIGINT NOT NULL,
+  requester_id BIGINT NOT NULL,
+  approver_id BIGINT,
+  title VARCHAR(255) NOT NULL,
+  risk_level VARCHAR(16) NOT NULL,
+  plan_json TEXT,
+  rollback_plan TEXT,
+  status VARCHAR(32) NOT NULL DEFAULT 'PENDING',
+  comment TEXT,
+  execution_token_hash VARCHAR(128),
+  expires_at DATETIME,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  decided_at DATETIME
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  trace_id VARCHAR(64),
+  actor_id BIGINT,
+  action VARCHAR(128) NOT NULL,
+  resource_type VARCHAR(64),
+  resource_id VARCHAR(64),
+  ip VARCHAR(64),
+  risk_level VARCHAR(16) NOT NULL DEFAULT '低',
+  detail_json TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS knowledge_docs (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  title VARCHAR(255) NOT NULL,
+  source VARCHAR(255),
+  version VARCHAR(64),
+  status VARCHAR(32) DEFAULT 'ACTIVE',
+  kb_id BIGINT COMMENT '关联知识库ID',
+  doc_type VARCHAR(32) DEFAULT '其他' COMMENT '文档类型',
+  process_status VARCHAR(32) DEFAULT 'PENDING' COMMENT '处理状态',
+  chunk_count INT DEFAULT 0 COMMENT '分块数量',
+  vector_count INT DEFAULT 0 COMMENT '向量数量',
+  content LONGTEXT COMMENT '文档原始内容',
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_kb_id (kb_id),
+  INDEX idx_process_status (process_status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS knowledge_chunks (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  doc_id BIGINT NOT NULL,
+  chunk_no INT NOT NULL,
+  content TEXT NOT NULL,
+  metadata_json TEXT,
+  content_hash VARCHAR(128),
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS notifications (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT,
+  type VARCHAR(64),
+  title VARCHAR(255),
+  content TEXT,
+  severity VARCHAR(16),
+  related_type VARCHAR(64),
+  related_id BIGINT,
+  read_at DATETIME,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS node_metrics (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  node_id BIGINT NOT NULL,
+  metric_name VARCHAR(128) NOT NULL,
+  metric_value DECIMAL(18,4),
+  unit VARCHAR(32),
+  labels_json TEXT,
+  collected_at DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS system_settings (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  setting_key VARCHAR(128) UNIQUE NOT NULL,
+  setting_value TEXT,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

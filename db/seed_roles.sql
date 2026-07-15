@@ -1,0 +1,2 @@
+-- 角色：ADMIN / OPERATOR / AUDITOR / VIEWER
+-- 默认账户由 backend DataInitializer 创建，生产请首次登录后立即修改密码。

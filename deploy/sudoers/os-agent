@@ -1,0 +1,7 @@
+# 最小权限 sudoers：按文档要求只对白名单服务和白名单命令开放
+Cmnd_Alias OS_AGENT_SERVICES = /bin/systemctl status nginx, /bin/systemctl restart nginx, /bin/systemctl status redis, /bin/systemctl restart redis, /bin/systemctl status os-agent-backend, /bin/systemctl restart os-agent-backend, /bin/systemctl status os-agent-executor, /bin/systemctl restart os-agent-executor
+Cmnd_Alias OS_AGENT_LOG = /usr/bin/journalctl *, /usr/bin/find /var/log *
+agent_ro ALL=(root) NOPASSWD: OS_AGENT_LOG
+agent_ops ALL=(root) NOPASSWD: OS_AGENT_SERVICES, OS_AGENT_LOG
+Defaults:agent_ro !requiretty
+Defaults:agent_ops !requiretty

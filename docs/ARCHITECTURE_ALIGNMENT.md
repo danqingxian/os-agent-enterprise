@@ -1,0 +1,40 @@
+# 架构设计图严格对齐说明
+
+本项目按需求文档的 B/S 分层架构与多智能体状态图进行实现和目录划分。
+
+## 分层架构映射
+
+| 架构图组件 | 项目目录 / 模块 | 说明 |
+|---|---|---|
+| Browser / Vue 3 + TypeScript + Element Plus | `frontend/` | 对话、节点总览、任务与会话、审批、审计、知识库、工具策略、系统管理。 |
+| Nginx | `deploy/nginx/os-agent.conf` | 静态资源托管、反向代理、SSE 转发、请求限制。 |
+| Spring Boot Backend | `backend/` | 认证、RBAC、Agent API、审计、节点、审批、工具、策略、知识库、配置。 |
+| LangChain4j LLM Gateway | `backend/.../agent/LlmGateway.java` | 统一模型入口，Qwen/DeepSeek 可替换。 |
+| LangGraph4j Orchestrator | `backend/.../agent/LangGraph4jOrchestrator.java` | 按 InputGuard、Intent、Context、Planner、Safety、Approval、Executor、Verifier、Explainer 编排。 |
+| Safety Gateway | `backend/.../service/SafetyGatewayService.java` | 输入、计划、工具参数、路径、风险等级、审批策略二次校验。 |
+| Tool Registry | `backend/.../service/ToolRegistryService.java` + `db/seed_tools.sql` | MCP-like 工具元数据、风险等级、执行账户、审批要求。 |
+| Audit Service | `backend/.../service/AuditService.java` | 会话、状态、工具调用、审批、安全决策、执行结果审计。 |
+| Redis / DB / Vector Store | `backend/src/main/resources/application.yml` + `db/schema.sql` | openGauss/MySQL、Redis、Chroma/Milvus 配置位已预留。 |
+| Java OS Tool Executor | `executor/` | 使用 ProcessBuilder 参数数组和固定工具模板，禁止任意 shell 拼接。 |
+| Kylin V11 + LoongArch 部署 | `deploy/kylin/`、`deploy/systemd/`、`deploy/sudoers/` | systemd、sudoers、最小权限账户、初始化脚本。 |
+
+## Agent 状态机把控
+
+UI 与后端均围绕以下状态进行展示和落库：
+
+CREATED → INPUT_CHECKING → COLLECTING_CONTEXT → PLANNING → SAFETY_CHECKING → WAITING_APPROVAL → APPROVED → EXECUTING → VERIFYING → SUCCESS / BLOCKED / FAILED / TIMEOUT / ROLLBACK_REQUIRED。
+
+## 安全设计把控
+
+- LLM 只生成结构化意图、计划和参数建议。
+- Executor 只接收 ToolCall JSON，不接收任意 Shell 字符串。
+- 高危操作必须 dry_run、生成审批单、审批通过后签发一次性 execution_token。
+- 审计记录覆盖 trace_id、step_id、policy_version、input_hash、output_hash、operator。
+- 外部日志、文件、知识库检索内容统一视为不可信上下文，避免 Prompt Injection 下沉到执行层。
+
+## 本次增强范围
+
+1. 补齐与 UI 设计图一致的商业化页面结构和视觉细节。
+2. 在 `docs/design-reference/` 中纳入架构图、状态图、ER 图和全部 UI 参考图。
+3. 增加 `docs/UI_ALIGNMENT.md` 和本文件作为验收对照文档。
+4. 保持原后端、Executor、部署脚本、数据库脚本不破坏，前端使用同一路由与接口命名，便于继续接入真实 API 数据。

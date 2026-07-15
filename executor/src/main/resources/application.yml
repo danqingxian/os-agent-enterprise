@@ -1,0 +1,16 @@
+server:
+  port: ${EXECUTOR_PORT:8090}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+executor:
+  shared-secret: ${EXECUTOR_SHARED_SECRET}
+  workdir: ${EXECUTOR_WORKDIR:/var/lib/os-agent}
+  allow-write: ${EXECUTOR_ALLOW_WRITE:false}
+  sandbox: ${EXECUTOR_SANDBOX:local}  # local 或 docker
+  docker:
+    image: ${DOCKER_IMAGE:alpine:3.19}
+    timeout: ${DOCKER_TIMEOUT:30}
+    network: ${DOCKER_NETWORK:none}  # none, bridge, 或 host

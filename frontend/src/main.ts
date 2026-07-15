@@ -1,0 +1,2 @@
+import { createApp } from 'vue';import { createPinia } from 'pinia';import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import zhCn from 'element-plus/dist/locale/zh-cn.mjs';import * as Icons from '@element-plus/icons-vue';import App from './App.vue';import router from './router';import './styles.css';
+const app=createApp(App);Object.entries(Icons).forEach(([k,v])=>app.component(k,v as any));app.use(createPinia()).use(router).use(ElementPlus,{locale:zhCn}).mount('#app');

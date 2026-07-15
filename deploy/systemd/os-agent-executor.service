@@ -1,0 +1,18 @@
+[Unit]
+Description=OS Agent Executor
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=agent_ro
+Group=agent_ro
+EnvironmentFile=/etc/os-agent/executor.env
+WorkingDirectory=/opt/os-agent/executor
+ExecStart=/usr/bin/java -jar /opt/os-agent/executor/executor-1.0.0.jar
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ReadWritePaths=/var/lib/os-agent /var/log/os-agent /tmp /var/tmp
+[Install]
+WantedBy=multi-user.target

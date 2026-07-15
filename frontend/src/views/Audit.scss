@@ -1,0 +1,356 @@
+// 审计日志页面样式
+
+// 页面容器
+.audit-page {
+  padding: 20px;
+  min-height: calc(100vh - 64px);
+  background: linear-gradient(135deg, #f5f7fa 0%, #e4e8ec 100%);
+}
+
+// 标签切换
+.audit-tabs {
+  display: flex;
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  border-radius: 16px;
+  padding: 6px;
+  margin-bottom: 20px;
+
+  .tab-btn {
+    flex: 1;
+    padding: 10px 20px;
+    border: none;
+    background: transparent;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 500;
+    color: #6b7280;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    text-align: center;
+
+    &:hover {
+      color: #374151;
+      background: rgba(255, 255, 255, 0.6);
+    }
+
+    &.active {
+      background: #fff;
+      color: #1677ff;
+      box-shadow: 0 2px 8px rgba(22, 119, 255, 0.15);
+    }
+  }
+}
+
+// 主内容区域
+.audit-main {
+  display: grid;
+  grid-template-columns: 1fr 360px;
+  gap: 20px;
+}
+
+// 工具栏
+.audit-toolbar {
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  border-radius: 16px;
+  padding: 16px;
+  margin-bottom: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+
+// 日志列表卡片
+.audit-table-card {
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  border-radius: 16px;
+  padding: 20px;
+  margin-bottom: 16px;
+
+  .card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 16px;
+
+    .card-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: #1f2937;
+
+      .count {
+        color: #1677ff;
+        font-weight: 700;
+      }
+    }
+  }
+}
+
+// 图表区域
+.audit-charts {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 16px;
+  margin-bottom: 16px;
+
+  .chart-card {
+    background: rgba(255, 255, 255, 0.85);
+    backdrop-filter: blur(20px);
+    border: 1px solid rgba(255, 255, 255, 0.5);
+    border-radius: 16px;
+    padding: 20px;
+
+    .card-title {
+      font-size: 15px;
+      font-weight: 600;
+      color: #1f2937;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+  }
+}
+
+// 侧边栏
+.audit-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+// 统计卡片
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+
+.stat-card {
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  border-radius: 16px;
+  padding: 16px;
+  text-align: center;
+  transition: all 0.3s ease;
+
+  &:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+  }
+
+  .stat-label {
+    font-size: 12px;
+    color: #6b7280;
+    margin-bottom: 8px;
+  }
+
+  .stat-value {
+    font-size: 28px;
+    font-weight: 700;
+    color: #1f2937;
+    line-height: 1;
+    margin-bottom: 6px;
+  }
+
+  .stat-trend {
+    font-size: 11px;
+    color: #10b981;
+
+    &.negative {
+      color: #ef4444;
+    }
+  }
+
+  &.red .stat-value {
+    color: #ef4444;
+  }
+}
+
+// 风险分布
+.risk-dist-card {
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  border-radius: 16px;
+  padding: 20px;
+
+  .card-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: #1f2937;
+    margin-bottom: 16px;
+  }
+}
+
+.risk-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+
+  .risk-label {
+    font-size: 13px;
+    color: #6b7280;
+    width: 40px;
+  }
+
+  .risk-bar {
+    flex: 1;
+    height: 8px;
+    background: #e5e7eb;
+    border-radius: 4px;
+    overflow: hidden;
+
+    span {
+      display: block;
+      height: 100%;
+      border-radius: 4px;
+      transition: width 0.5s ease;
+    }
+  }
+
+  .risk-value {
+    font-size: 13px;
+    font-weight: 600;
+    color: #1f2937;
+    width: 30px;
+    text-align: right;
+  }
+
+  &.high .risk-bar span { background: linear-gradient(90deg, #ef4444, #f87171); }
+  &.medium .risk-bar span { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
+  &.low .risk-bar span { background: linear-gradient(90deg, #10b981, #34d399); }
+}
+
+// 最近拦截
+.alert-list-card {
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  border-radius: 16px;
+  padding: 20px;
+
+  .card-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: #1f2937;
+    margin-bottom: 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+}
+
+.alert-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 12px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  margin-bottom: 10px;
+
+  &:last-child { margin-bottom: 0; }
+
+  .alert-content {
+    font-size: 13px;
+    color: #991b1b;
+
+    .alert-node {
+      font-size: 11px;
+      color: #b91c1c;
+      margin-top: 4px;
+    }
+  }
+
+  .alert-time {
+    font-size: 11px;
+    color: #dc2626;
+    white-space: nowrap;
+  }
+}
+
+// 存储策略
+.storage-card {
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  border-radius: 16px;
+  padding: 20px;
+
+  .card-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: #1f2937;
+    margin-bottom: 16px;
+  }
+}
+
+.storage-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid #f3f4f6;
+
+  &:last-of-type { border-bottom: none; }
+
+  .storage-label {
+    font-size: 13px;
+    color: #6b7280;
+  }
+
+  .storage-value {
+    font-size: 13px;
+    font-weight: 600;
+    color: #1f2937;
+
+    &.success { color: #10b981; }
+    &.warning { color: #f59e0b; }
+  }
+}
+
+.storage-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+// 分页
+.audit-pagination {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+// 响应式
+@media (max-width: 1200px) {
+  .audit-main {
+    grid-template-columns: 1fr;
+  }
+
+  .audit-sidebar {
+    flex-direction: row;
+    flex-wrap: wrap;
+
+    > * {
+      flex: 1;
+      min-width: 280px;
+    }
+  }
+
+  .audit-charts {
+    grid-template-columns: 1fr;
+  }
+}

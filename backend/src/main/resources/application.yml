@@ -1,0 +1,81 @@
+server:
+  port: ${BACKEND_PORT:9090}
+  servlet:
+    context-path: /api/v1
+spring:
+  application:
+    name: os-agent-backend
+  mvc:
+    async:
+      request-timeout: 30m  # SSE 长连接超时，覆盖审批等待场景
+  servlet:
+    multipart:
+      max-file-size: 100MB
+      max-request-size: 100MB
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.actuate.autoconfigure.metrics.MetricsAutoConfiguration
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: ${DB_URL:jdbc:mysql://127.0.0.1:3306/osagent}
+    username: ${DB_USERNAME:osagent}
+    password: ${DB_PASSWORD}
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    validate-on-migrate: false
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      password:
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: when_authorized
+app:
+  jwt:
+    secret: ${JWT_SECRET}
+    ttl-minutes: 720
+  executor:
+    base-url: http://localhost:8090
+    shared-secret: ${EXECUTOR_SHARED_SECRET}
+    sandbox: ${EXECUTOR_SANDBOX:local}  # local 或 docker
+  agentservice:
+    multi-tenant: true
+  llm:
+    provider: ${LLM_PROVIDER:deepseek}
+    api-key: ${LLM_API_KEY:}
+    base-url: ${LLM_BASE_URL:https://api.deepseek.com}
+    model: ${LLM_MODEL:deepseek-v4-pro}
+  embedding:
+    provider: ${EMBEDDING_PROVIDER:siliconflow}
+    api-key: ${SILICONFLOW_API_KEY:}
+    base-url: ${SILICONFLOW_BASE_URL:https://api.siliconflow.cn/v1}
+    model: ${SILICONFLOW_EMBEDDING_MODEL:Qwen/Qwen3-VL-Embedding-8B}
+    dimension: ${EMBEDDING_DIMENSION:256}
+  vision:
+    api-key: ${SILICONFLOW_API_KEY:}
+    base-url: ${SILICONFLOW_BASE_URL:https://api.siliconflow.cn/v1}
+    model: ${SILICONFLOW_VISION_MODEL:Qwen/Qwen3-VL-30B-A3B-Instruct}
+  paddleocr:
+    api-url: ${PADDLEOCR_API_URL:https://paddleocr.aistudio-app.com/api/v2/ocr/jobs}
+    token: ${PADDLEOCR_TOKEN:}
+    model: ${PADDLEOCR_MODEL:PaddleOCR-VL-1.6}
+    poll-interval-ms: 5000
+    max-wait-seconds: 300
+  vector:
+    db-path: ${VECTOR_DB_PATH:data/h2vectors}
+  minio:
+    endpoint: ${MINIO_ENDPOINT:http://127.0.0.1:9000}
+    access-key: ${MINIO_ACCESS_KEY:}
+    secret-key: ${MINIO_SECRET_KEY:}
+    bucket: ${MINIO_BUCKET:wisdom}
+  safety:
+    max-output-bytes: 65536
+    policy-version: 2026.05
