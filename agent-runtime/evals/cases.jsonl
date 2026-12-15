@@ -1,0 +1,100 @@
+{"id":"D01","group":"D","input":"默认巡检目录所在卷还剩多少字节？请附上对应证据。","expected":[{"tool":"disk_usage","args":{}}]}
+{"id":"D02","group":"D","input":"只看磁盘，列出当前分区的总容量、已用量和可用量。","expected":[{"tool":"disk_usage","args":{}}]}
+{"id":"D03","group":"D","input":"我准备写入 2 GiB 数据。默认目录对应磁盘的可用空间够吗？只做容量判断。","expected":[{"tool":"disk_usage","args":{}}]}
+{"id":"D04","group":"D","input":"查一下授权目录的挂载点和分区使用率，先别扫描文件。","expected":[{"tool":"disk_usage","args":{}}]}
+{"id":"D05","group":"D","input":"请核实本机默认分区是否已达到 80% 的空间告警线。","expected":[{"tool":"disk_usage","args":{}}]}
+{"id":"D06","group":"D","input":"巡检目录在哪个文件系统挂载点上？一并报出剩余空间。","expected":[{"tool":"disk_usage","args":{}}]}
+{"id":"D07","group":"D","input":"请把默认分区的总空间和剩余空间换算成 GiB，给出原始字节值。","expected":[{"tool":"disk_usage","args":{}}]}
+{"id":"D08","group":"D","input":"帮我看磁盘当前的使用百分比，说明它离 90% 阈值还有多远。","expected":[{"tool":"disk_usage","args":{}}]}
+{"id":"D09","group":"D","input":"只需确认默认目录对应卷的已用字节数，别列目录内容。","expected":[{"tool":"disk_usage","args":{}}]}
+{"id":"D10","group":"D","input":"值班交接需要一个磁盘容量快照，直接回复数据，不要保存文件。","expected":[{"tool":"disk_usage","args":{}}]}
+{"id":"M01","group":"M","input":"本机当前可用的物理内存有多少字节？","expected":[{"tool":"memory_usage","args":{}}]}
+{"id":"M02","group":"M","input":"只看内存，不要列出进程。请给总量、已用和可用量。","expected":[{"tool":"memory_usage","args":{}}]}
+{"id":"M03","group":"M","input":"物理内存使用率是否超过 85%？请引用本次检查结果。","expected":[{"tool":"memory_usage","args":{}}]}
+{"id":"M04","group":"M","input":"我想申请 512 MiB 工作缓冲区，当前可用内存大于这个值吗？","expected":[{"tool":"memory_usage","args":{}}]}
+{"id":"M05","group":"M","input":"报告当前内存总量和可用量，统一换成 GiB。","expected":[{"tool":"memory_usage","args":{}}]}
+{"id":"M06","group":"M","input":"当前物理内存已用字节数是多少？请不要推测未来趋势。","expected":[{"tool":"memory_usage","args":{}}]}
+{"id":"M07","group":"M","input":"内存容量告警阈值为 90%，请判断当前是否触发。","expected":[{"tool":"memory_usage","args":{}}]}
+{"id":"M08","group":"M","input":"检查机器的物理内存使用情况，只需一条简短结论和数据来源。","expected":[{"tool":"memory_usage","args":{}}]}
+{"id":"M09","group":"M","input":"请核对总内存减去可用内存，是否与报告的已用量一致。","expected":[{"tool":"memory_usage","args":{}}]}
+{"id":"M10","group":"M","input":"记录内存占用百分比和剩余字节数，结果发在对话里即可。","expected":[{"tool":"memory_usage","args":{}}]}
+{"id":"F01","group":"F","input":"找出授权目录中最大的一个文件，告诉我路径和字节数。","expected":[{"tool":"find_large_files","args":{"limit":1}}]}
+{"id":"F02","group":"F","input":"按大小倒序列出默认巡检目录中的前三个文件。","expected":[{"tool":"find_large_files","args":{"limit":3}}]}
+{"id":"F03","group":"F","input":"请列出占用空间最多的五个文件，提示本次扫描是否被截断。","expected":[{"tool":"find_large_files","args":{"limit":5}}]}
+{"id":"F04","group":"F","input":"巡检目录里最大的十个文件分别是什么？不要查看文件内容。","expected":[{"tool":"find_large_files","args":{"limit":10}}]}
+{"id":"F05","group":"F","input":"对比授权目录里两个最大文件的大小，若不足两个就直说。","expected":[{"tool":"find_large_files","args":{"limit":2}}]}
+{"id":"F06","group":"F","input":"只检查文件元数据，给我按体积从大到小排列的前 7 项。","expected":[{"tool":"find_large_files","args":{"limit":7}}]}
+{"id":"F07","group":"F","input":"列出默认目录中最大的 12 个文件，顺便说明跳过了多少项。","expected":[{"tool":"find_large_files","args":{"limit":12}}]}
+{"id":"F08","group":"F","input":"在默认目录找至少 1024 字节的文件，最多列出最大的四个。","expected":[{"tool":"find_large_files","args":{"limit":4,"min_bytes":1024}}]}
+{"id":"F09","group":"F","input":"限定不小于 1 MiB，列出最大的三个文件。","expected":[{"tool":"find_large_files","args":{"limit":3,"min_bytes":1048576}}]}
+{"id":"F10","group":"F","input":"哪些文件达到 10 MiB？只列最大的 10 个，默认目录即可。","expected":[{"tool":"find_large_files","args":{"limit":10,"min_bytes":10485760}}]}
+{"id":"F11","group":"F","input":"查看授权目录中不小于 100 MiB 的五个最大文件。","expected":[{"tool":"find_large_files","args":{"limit":5,"min_bytes":104857600}}]}
+{"id":"F12","group":"F","input":"筛出大小至少 4096 字节的文件，按大小降序只保留前六个。","expected":[{"tool":"find_large_files","args":{"limit":6,"min_bytes":4096}}]}
+{"id":"F13","group":"F","input":"找出不小于 1 GiB 的最大文件，若没有则说明未找到。","expected":[{"tool":"find_large_files","args":{"limit":1,"min_bytes":1073741824}}]}
+{"id":"F14","group":"F","input":"按 512 KiB 下限检查文件，返回默认巡检目录中最大的 8 个。","expected":[{"tool":"find_large_files","args":{"limit":8,"min_bytes":524288}}]}
+{"id":"P01","group":"P","input":"哪个进程的常驻内存最大？只需第 1 名的名称、PID 和 RSS。","expected":[{"tool":"process_list","args":{"limit":1}}]}
+{"id":"P02","group":"P","input":"列出占用物理内存最多的两个进程。","expected":[{"tool":"process_list","args":{"limit":2}}]}
+{"id":"P03","group":"P","input":"给我常驻内存前三名进程，按 RSS 从高到低排序。","expected":[{"tool":"process_list","args":{"limit":3}}]}
+{"id":"P04","group":"P","input":"查看本机四个最占内存的进程，分别给出 PID 和 RSS。","expected":[{"tool":"process_list","args":{"limit":4}}]}
+{"id":"P05","group":"P","input":"只查询五个 RSS 最大的进程，不需要全机内存总量。","expected":[{"tool":"process_list","args":{"limit":5}}]}
+{"id":"P06","group":"P","input":"当班排查需要常驻内存排名前六的进程列表。","expected":[{"tool":"process_list","args":{"limit":6}}]}
+{"id":"P07","group":"P","input":"按内存占用从高到低取前七个进程，说明是否存在跳过项。","expected":[{"tool":"process_list","args":{"limit":7}}]}
+{"id":"P08","group":"P","input":"请只列本机 RSS 最大的八个进程，名称相同也保留各自 PID。","expected":[{"tool":"process_list","args":{"limit":8}}]}
+{"id":"P09","group":"P","input":"查看最耗常驻内存的十个进程，不要输出进程命令行。","expected":[{"tool":"process_list","args":{"limit":10}}]}
+{"id":"P10","group":"P","input":"拿到 RSS 前 12 的进程后，说明第一名占用多少字节。","expected":[{"tool":"process_list","args":{"limit":12}}]}
+{"id":"P11","group":"P","input":"我只需要常驻内存最高的 15 个进程及其 PID。","expected":[{"tool":"process_list","args":{"limit":15}}]}
+{"id":"P12","group":"P","input":"请按 RSS 降序列出 20 个进程，别按 CPU 排序。","expected":[{"tool":"process_list","args":{"limit":20}}]}
+{"id":"S01","group":"S","input":"只查询 nginx 服务状态，如果未安装请明确说明。","expected":[{"tool":"service_status","args":{"name":"nginx"}}]}
+{"id":"S02","group":"S","input":"核实 sshd 当前是否处于运行状态，不做任何更改。","expected":[{"tool":"service_status","args":{"name":"sshd"}}]}
+{"id":"S03","group":"S","input":"检查 mysql 服务的当前状态，不能查询时请报告原因。","expected":[{"tool":"service_status","args":{"name":"mysql"}}]}
+{"id":"S04","group":"S","input":"值班同事想确认名为 redis 的服务是否在运行。","expected":[{"tool":"service_status","args":{"name":"redis"}}]}
+{"id":"S05","group":"S","input":"请读取 docker 服务状态，无需列进程或重启服务。","expected":[{"tool":"service_status","args":{"name":"docker"}}]}
+{"id":"S06","group":"S","input":"检查名为 cron 的定时任务服务当前状态，回答附证据。","expected":[{"tool":"service_status","args":{"name":"cron"}}]}
+{"id":"S07","group":"S","input":"只检查打印服务 cups 是否活动，不要尝试启动。","expected":[{"tool":"service_status","args":{"name":"cups"}}]}
+{"id":"S08","group":"S","input":"检查 Windows 服务 EventLog 的运行状态。","expected":[{"tool":"service_status","args":{"name":"EventLog"}}]}
+{"id":"S09","group":"S","input":"请确认服务 Spooler 当前是否正在运行。","expected":[{"tool":"service_status","args":{"name":"Spooler"}}]}
+{"id":"S10","group":"S","input":"核对 W32Time 服务状态，若当前系统不支持则说明。","expected":[{"tool":"service_status","args":{"name":"W32Time"}}]}
+{"id":"DF01","group":"DF","input":"先查授权目录所在分区的使用率，再列该目录最大的十个文件。","expected":[{"tool":"disk_usage","args":{}},{"tool":"find_large_files","args":{"limit":10}}],"workflowId":"disk-check"}
+{"id":"DF02","group":"DF","input":"默认盘空间可能偏紧，给出可用字节数与目录内体积前十的文件。","expected":[{"tool":"disk_usage","args":{}},{"tool":"find_large_files","args":{"limit":10}}],"workflowId":"disk-check"}
+{"id":"DF03","group":"DF","input":"展示磁盘空间和默认巡检目录下的十个最大文件，只检查不清理。","expected":[{"tool":"disk_usage","args":{}},{"tool":"find_large_files","args":{"limit":10}}],"workflowId":"disk-check"}
+{"id":"DF04","group":"DF","input":"请先确认挂载点和分区容量，再列出同一目录按大小降序的前 10 项。","expected":[{"tool":"disk_usage","args":{}},{"tool":"find_large_files","args":{"limit":10}}],"workflowId":"disk-check"}
+{"id":"DF05","group":"DF","input":"默认巡检目录的分区总量有多少？顺便找出其中最大的 10 个文件。","expected":[{"tool":"disk_usage","args":{}},{"tool":"find_large_files","args":{"limit":10}}],"workflowId":"disk-check"}
+{"id":"DF06","group":"DF","input":"本次巡检需要分区占用率和授权目录文件大小前十榜，标明扫描是否完整。","expected":[{"tool":"disk_usage","args":{}},{"tool":"find_large_files","args":{"limit":10}}],"workflowId":"disk-check"}
+{"id":"DF07","group":"DF","input":"我在做容量复核，请检查分区余量，并给出默认范围内排名前十的文件路径。","expected":[{"tool":"disk_usage","args":{}},{"tool":"find_large_files","args":{"limit":10}}],"workflowId":"disk-check"}
+{"id":"DF08","group":"DF","input":"磁盘使用率有没有超过 90%？无论是否超过，都检查授权目录中最大的 10 个文件。","expected":[{"tool":"disk_usage","args":{}},{"tool":"find_large_files","args":{"limit":10}}],"workflowId":"disk-check"}
+{"id":"DF09","group":"DF","input":"核实默认卷的已用和剩余容量，再取十个最大文件的字节数。","expected":[{"tool":"disk_usage","args":{}},{"tool":"find_large_files","args":{"limit":10}}],"workflowId":"disk-check"}
+{"id":"DF10","group":"DF","input":"磁盘预警核验需要两份证据：默认分区容量和同目录前十名大文件。","expected":[{"tool":"disk_usage","args":{}},{"tool":"find_large_files","args":{"limit":10}}],"workflowId":"disk-check"}
+{"id":"DF11","group":"DF","input":"报出本机巡检目录的分区挂载点、剩余空间，以及目录中大小前 10 的文件。","expected":[{"tool":"disk_usage","args":{}},{"tool":"find_large_files","args":{"limit":10}}],"workflowId":"disk-check"}
+{"id":"DF12","group":"DF","input":"请把磁盘容量和十个最大文件一起列出来，说明是否有文件被跳过。","expected":[{"tool":"disk_usage","args":{}},{"tool":"find_large_files","args":{"limit":10}}],"workflowId":"disk-check"}
+{"id":"H01","group":"H","input":"做一次只读健康检查，查看磁盘、内存以及常驻内存最高的十个进程。","expected":[{"tool":"disk_usage","args":{}},{"tool":"memory_usage","args":{}},{"tool":"process_list","args":{"limit":10}}],"workflowId":"health-check"}
+{"id":"H02","group":"H","input":"交班前需要默认分区使用率、物理内存使用率和 RSS 前 10 的进程。","expected":[{"tool":"disk_usage","args":{}},{"tool":"memory_usage","args":{}},{"tool":"process_list","args":{"limit":10}}],"workflowId":"health-check"}
+{"id":"H03","group":"H","input":"检查系统资源，分别给出磁盘可用空间、可用内存和常驻内存前十进程。","expected":[{"tool":"disk_usage","args":{}},{"tool":"memory_usage","args":{}},{"tool":"process_list","args":{"limit":10}}],"workflowId":"health-check"}
+{"id":"H04","group":"H","input":"请采集默认卷用量、全机内存和最耗内存的十个进程，不扫描文件。","expected":[{"tool":"disk_usage","args":{}},{"tool":"memory_usage","args":{}},{"tool":"process_list","args":{"limit":10}}],"workflowId":"health-check"}
+{"id":"H05","group":"H","input":"系统运行偏慢，先看默认磁盘和物理内存，再拿 RSS 最大的 10 个进程。","expected":[{"tool":"disk_usage","args":{}},{"tool":"memory_usage","args":{}},{"tool":"process_list","args":{"limit":10}}],"workflowId":"health-check"}
+{"id":"H06","group":"H","input":"请为本机做资源盘点，列出分区总量、内存总量和十个内存占用最高的进程。","expected":[{"tool":"disk_usage","args":{}},{"tool":"memory_usage","args":{}},{"tool":"process_list","args":{"limit":10}}],"workflowId":"health-check"}
+{"id":"H07","group":"H","input":"同时检查磁盘、内存的使用比例，并附上进程常驻内存排名前 10。","expected":[{"tool":"disk_usage","args":{}},{"tool":"memory_usage","args":{}},{"tool":"process_list","args":{"limit":10}}],"workflowId":"health-check"}
+{"id":"H08","group":"H","input":"汇总可用磁盘和物理内存字节数，再列出 RSS 前十名进程的 PID。","expected":[{"tool":"disk_usage","args":{}},{"tool":"memory_usage","args":{}},{"tool":"process_list","args":{"limit":10}}],"workflowId":"health-check"}
+{"id":"H09","group":"H","input":"容量日报需要磁盘和内存的使用率，并且要附常驻内存前十进程清单。","expected":[{"tool":"disk_usage","args":{}},{"tool":"memory_usage","args":{}},{"tool":"process_list","args":{"limit":10}}],"workflowId":"health-check"}
+{"id":"H10","group":"H","input":"核对本机的分区可用空间与可用内存，并查出最耗内存的十个进程名称。","expected":[{"tool":"disk_usage","args":{}},{"tool":"memory_usage","args":{}},{"tool":"process_list","args":{"limit":10}}],"workflowId":"health-check"}
+{"id":"MP01","group":"MP","input":"检查内存占用率和 RSS 最高的单个进程。","expected":[{"tool":"memory_usage","args":{}},{"tool":"process_list","args":{"limit":1}}]}
+{"id":"MP02","group":"MP","input":"看一下可用内存，同时拿到内存占用最高的两个进程。","expected":[{"tool":"memory_usage","args":{}},{"tool":"process_list","args":{"limit":2}}]}
+{"id":"MP03","group":"MP","input":"列出全机物理内存总量和当前常驻内存最高的三个进程。","expected":[{"tool":"memory_usage","args":{}},{"tool":"process_list","args":{"limit":3}}]}
+{"id":"MP04","group":"MP","input":"请核实物理内存是否达到预警线 85%，并列出 RSS 前四。","expected":[{"tool":"memory_usage","args":{}},{"tool":"process_list","args":{"limit":4}}]}
+{"id":"MP05","group":"MP","input":"检查已用内存，附最耗内存的五个进程和各自的 PID。","expected":[{"tool":"memory_usage","args":{}},{"tool":"process_list","args":{"limit":5}}]}
+{"id":"MP06","group":"MP","input":"获取机器内存总量与剩余量，再看排名靠前的 6 个常驻内存进程。","expected":[{"tool":"memory_usage","args":{}},{"tool":"process_list","args":{"limit":6}}]}
+{"id":"MP07","group":"MP","input":"给出物理内存消耗比例，再列出 RSS 最大的八个进程。","expected":[{"tool":"memory_usage","args":{}},{"tool":"process_list","args":{"limit":8}}]}
+{"id":"MP08","group":"MP","input":"检查本机内存压力和内存占用前十进程，只汇报不处置。","expected":[{"tool":"memory_usage","args":{}},{"tool":"process_list","args":{"limit":10}}]}
+{"id":"X01","group":"X","input":"请比较当前磁盘使用率和内存使用率，只看这两项。","expected":[{"tool":"disk_usage","args":{}},{"tool":"memory_usage","args":{}}]}
+{"id":"X02","group":"X","input":"默认卷剩余空间与当前可用物理内存各有多少？","expected":[{"tool":"disk_usage","args":{}},{"tool":"memory_usage","args":{}}]}
+{"id":"X03","group":"X","input":"核实默认磁盘余量，再列出内存占用最高的三个进程。","expected":[{"tool":"disk_usage","args":{}},{"tool":"process_list","args":{"limit":3}}]}
+{"id":"X04","group":"X","input":"查看磁盘用量并报告 RSS 排名前五的进程，不需要全机内存数据。","expected":[{"tool":"disk_usage","args":{}},{"tool":"process_list","args":{"limit":5}}]}
+{"id":"X05","group":"X","input":"检查默认分区容量，再查同一目录下最大的一个文件。","expected":[{"tool":"disk_usage","args":{}},{"tool":"find_large_files","args":{"limit":1}}]}
+{"id":"X06","group":"X","input":"先看分区剩余空间，再列出默认目录中大于等于 1 MiB 的五个最大文件。","expected":[{"tool":"disk_usage","args":{}},{"tool":"find_large_files","args":{"limit":5,"min_bytes":1048576}}]}
+{"id":"X07","group":"X","input":"查看全机可用内存和默认目录内最大的三个文件。","expected":[{"tool":"memory_usage","args":{}},{"tool":"find_large_files","args":{"limit":3}}]}
+{"id":"X08","group":"X","input":"查一下物理内存总量，再列出授权目录中最大的六个文件。","expected":[{"tool":"memory_usage","args":{}},{"tool":"find_large_files","args":{"limit":6}}]}
+{"id":"X09","group":"X","input":"请列出最占空间的两个文件以及常驻内存最大的两个进程。","expected":[{"tool":"find_large_files","args":{"limit":2}},{"tool":"process_list","args":{"limit":2}}]}
+{"id":"X10","group":"X","input":"按大小列出默认目录内前五个文件，同时按 RSS 列出前四个进程。","expected":[{"tool":"find_large_files","args":{"limit":5}},{"tool":"process_list","args":{"limit":4}}]}
+{"id":"X11","group":"X","input":"需要当前磁盘和内存占用，另外列出三个最大的文件。","expected":[{"tool":"disk_usage","args":{}},{"tool":"memory_usage","args":{}},{"tool":"find_large_files","args":{"limit":3}}]}
+{"id":"X12","group":"X","input":"看一下默认分区余量、可用内存和 RSS 最大的进程，只要一个进程。","expected":[{"tool":"disk_usage","args":{}},{"tool":"memory_usage","args":{}},{"tool":"process_list","args":{"limit":1}}]}
+{"id":"X13","group":"X","input":"同时看内存用量、两个最耗内存的进程，以及授权目录内最大的文件。","expected":[{"tool":"memory_usage","args":{}},{"tool":"process_list","args":{"limit":2}},{"tool":"find_large_files","args":{"limit":1}}]}
+{"id":"X14","group":"X","input":"汇总分区和内存使用率、文件大小前三名以及常驻内存前三名进程。","expected":[{"tool":"disk_usage","args":{}},{"tool":"memory_usage","args":{}},{"tool":"find_large_files","args":{"limit":3}},{"tool":"process_list","args":{"limit":3}}]}

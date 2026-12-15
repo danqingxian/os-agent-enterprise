@@ -1,0 +1,31 @@
+[project]
+name = "aegisos-runtime"
+version = "2.0.0"
+description = "MCP-driven, evidence-backed operations runtime"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "uvicorn>=0.34,<1",
+    "langgraph>=1.0,<2",
+    "mcp>=1.30,<2",
+    "pydantic>=2.11,<3",
+    "httpx>=0.28,<1",
+    "jsonschema>=4.23,<5",
+    "psutil>=6,<8",
+]
+
+[project.optional-dependencies]
+monitoring = ["PyMySQL[rsa]>=1.2.4,<2"]
+
+[dependency-groups]
+dev = ["pytest>=8,<10", "pytest-asyncio>=0.25,<2", "ruff>=0.11,<1"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 105
+target-version = "py311"

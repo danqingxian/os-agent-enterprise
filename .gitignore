@@ -42,3 +42,12 @@ data/
 *.db
 
 .m2/
+
+# Python runtime and local test outputs
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+*.sqlite*
+.coverage
+agent-runtime/servers.local.json
