@@ -7,6 +7,7 @@ User=ops-agent
 Group=ops-agent
 EnvironmentFile=/etc/os-agent/backend.env
 EnvironmentFile=/etc/os-agent/shared.env
+EnvironmentFile=-/etc/os-agent/runtime-token.env
 WorkingDirectory=/opt/os-agent/backend
 ExecStart=/usr/bin/env java -jar /opt/os-agent/backend/backend-1.0.0.jar
 Restart=always

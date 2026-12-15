@@ -24,7 +24,7 @@ Vue 工作台 ── JWT ── Spring Boot /api/v1/runtime/*
 - Python 3.11+ 运行时独立部署。单实例使用 SQLite WAL 持久化运行记录、事件、工具配置和审批，单进程调度。MySQL 仍归业务服务管理。多副本前必须引入跨实例任务认领、租约和统一存储。
 - 工具身份由节点、服务、工具名和 Schema 共同确定。管理员从部署方允许的服务清单启用/停用插件和刷新发现结果，用户不能从页面提交任意程序或网络地址。插件描述和输出按不可信数据处理。工具名空间隔离，审批后复核原参数、目标和定义。外部插件不因自报只读而自动获得调用权。
 - 真模型模式使用 OpenAI 兼容工具调用，按轮次、时间和 Token 预算终止。无模型时提供显式的确定性巡检工作流，直接展示真实工具结果。模型失败不得生成虚构的诊断。只记录计划、工具证据和可审计决策摘要。
-- 只读工具每次校验权限。受控写入在审批前持久化完整步骤，批准后继续原步骤。待审批时不占用等待线程。重复审批、并发审批和过期审批不得触发二次执行。崩溃期间结果未知的写操作进入人工核查，不重放。停用工具后旧计划不得继续调用它。
+- 提交时记录用户权限快照，每步核验该快照和当前插件配置。账号权限变动不会主动撤销旧任务。受控写入在审批前持久化完整步骤，批准后继续原步骤。待审批时不占用等待线程。重复审批、并发审批和过期审批不得触发二次执行。崩溃期间结果未知的写操作进入人工核查，不重放。停用工具后旧计划不得继续调用它。
 
 ## API 契约
 
@@ -34,7 +34,8 @@ Vue 工作台 ── JWT ── Spring Boot /api/v1/runtime/*
 |---|---|
 | GET /catalog | 返回 {permissions:string[],modelAvailable:boolean,servers:Server[],workflows:Workflow[]} |
 | POST /servers/{id}/enable、/disable、/refresh | 需要 tool:manage，返回更新后的 Server |
-| GET /runs | 最近任务数组，仅本人或授权审计人可读 |
+| POST /workflows、DELETE /workflows/{id} | 管理员注册、删除同节点只读工作流，定义包含有序的 {serverId,tool,args} 步骤 |
+| GET /runs | 最近 80 条非待审任务和所有可见待审任务。可读范围为本人、授权审计人，以及处理待审任务的审批人 |
 | POST /runs | {nodeId,mode:"workflow"或"agent",input,workflowId?}，返回 Run |
 | GET /runs/{id} | 返回 Run，含有序 events |
 | GET /runs/{id}/events?after=序号 | SSE 事件流，按序号断点续传。详情查询可作为降级路径 |
@@ -44,7 +45,7 @@ Vue 工作台 ── JWT ── Spring Boot /api/v1/runtime/*
 
 ```text
 Server   = {id,name,nodeId,transport,enabled,status,error?,tools: [{name,description,risk,inputSchema}]}
-Workflow = {id,name,description,nodeId}
+Workflow = {id,name,description,nodeId,builtin,steps:[{serverId,tool,args}]}
 Run      = {id,nodeId,mode,input,status,createdAt,updatedAt,answer?,error?,events:Event[],approval?}
 Event    = {seq,kind,message,at,data?}
 approval = {id,tool,args,expiresAt}
@@ -59,6 +60,14 @@ approval = {id,tool,args,expiresAt}
 3. 保留旧执行器隔离，增加持久化审批和重启恢复，验证无批准不写入、双击不执行两次、失败不误报成功。
 4. Vue 提供插件管理、巡检发起、审批、事件回看和报告导出。Java 代理进行身份转换。两套工作台清楚区分。
 5. 自动化测试覆盖协议、节点、工作流、错误与权限。离线回归和真实模型评估分开记录，未运行的场景明确标记。文档提供可复现命令、配置、部署限制与回滚方式。
+
+## 已实现的运行边界
+
+- [运行时](agent-runtime/aegis/runtime.py)以 LangGraph 的路由、规划、执行、汇总节点推进任务。[事件存储](agent-runtime/aegis/store.py)在一次 SQLite 事务里写入任务状态、序号和事件，按状态与序号共同判断更新是否冲突。
+- 进程最多并发执行 4 个任务，队列和执行中任务合计达到 64 时暂缓接收新任务。审批等待释放执行槽，15 分钟后过期。每段执行超时为 150 秒。写入前记录意图，未确认完成的写操作需要人工复核。
+- 模型每次只看到目标节点允许的只读工具。单次任务最多 8 轮、16 次调用，预算为 16,000 Token。计数和证据引用检查不能代替对诊断正确性的评价。
+- 用户通过[工作台](frontend/src/views/runtime/RuntimeWorkspace.vue)操作任务，浏览器刷新后按任务 ID 查询详情。SSE 为独立消费者提供按序号续传的入口。
+- [运行配置与验证](docs/RUNTIME.md)列出实际启动方式和权限范围。[评测场景](agent-runtime/evals/README.md)分开记录离线检查、固定工作流和模型调用。
 
 ## 研发约定
 

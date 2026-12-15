@@ -1,8 +1,10 @@
-# 部署与升级
+# 旧版工作台部署与升级
+
+本文覆盖 Spring Boot、Java Executor 与旧版控制台。`bash scripts/start-demo.sh` 启动这套服务。需要同时使用智能巡检 V2 时，加上 `--v2`，并按 [V2 使用指南](RUNTIME.md) 安装 Python 运行环境、配置 MCP 服务与可选模型。
 
 ## 本地开发
 
-[快速启动](../README.md#快速启动)使用 Docker Compose 提供 MySQL 8 和 Redis 7。两个 Java 服务和 Vite 在宿主机运行。执行器依赖 Linux 文件系统与系统工具，Windows 开发请在 Linux 环境内构建、运行并测试。
+[快速启动](../README.md#快速启动)使用 Docker Compose 提供 MySQL 8 和 Redis 7。两个 Java 服务和 Vite 在宿主机运行。可在 Windows 上构建和运行单元测试，验证依赖 Linux 文件系统和系统工具的执行路径时请使用隔离的 Linux 环境。
 
 | 配置 | 本地默认值或用途 |
 | --- | --- |
@@ -11,12 +13,15 @@
 | `REDIS_HOST` / `REDIS_PASSWORD` | 外部 Redis 地址和可选口令 |
 | `JWT_SECRET` / `EXECUTOR_SHARED_SECRET` | 分别用于登录令牌和服务间签名。独立生成，后者需在后端、执行器与启用的 actiond 之间保持一致 |
 | `INITIAL_ADMIN_PASSWORD` | 仅在用户表为空时初始化 `admin`，至少 12 个字符，最多 72 字节。登录并妥善保存口令后可从部署配置中移除 |
+| `EXECUTOR_BASE_URL` | 旧版唯一执行器地址，默认 `http://127.0.0.1:8090`。后端仅在回环地址且 Linux 指标源可读时提供本机指标 |
+| `MCP_ACCESS_TOKEN` | 可选的 Java MCP 专用只读令牌。与 JWT 签名密钥、`AGENT_RUNTIME_TOKEN` 分开生成和保管 |
 
 `scripts/start-demo.sh` 会读取根目录 `.env`，仅使用自己生成或检查过的 Bash 配置。直接运行 JAR 时请向进程提供环境变量。开发配置与服务器的 systemd 环境文件分开维护，切勿提交真实凭据。
 
-在另一终端检查服务状态。启动失败时查看 `logs/backend.log` 和 `logs/executor.log`。
+在另一终端检查服务。等后端就绪检查返回 `"status":"UP"` 后再登录。启动失败时查看 `logs/backend.log` 和 `logs/executor.log`。启用 V2 时另查 `logs/runtime.log` 和运行时的 `GET /health`。
 
 ```bash
+curl -fsS http://127.0.0.1:19090/api/v1/actuator/health/readiness
 bash scripts/smoke-test.sh
 ```
 
@@ -28,7 +33,7 @@ docker compose --env-file .env -f deploy/podman-compose.yml down
 
 ## 接入模型与文档服务
 
-- **对话模型**　在首次启动前配置 `LLM_PROVIDER`、`LLM_BASE_URL`、`LLM_MODEL`、`LLM_API_KEY`。模型表为空时写入默认模型，之后优先使用数据库中启用的配置，可在控制台管理。当提供方为 mock 或密钥为空时，对话走模拟流程。请通过工具证据确认实际执行情况。
+- **对话模型**　首次启动前配置 `LLM_PROVIDER`、`LLM_BASE_URL`、`LLM_MODEL`、`LLM_API_KEY`。模型表为空时写入默认模型，之后优先使用数据库中启用的配置。缺少密钥、请求失败或返回空内容时，不会自动生成模拟诊断。显式 `LLM_PROVIDER=mock` 仅保留部分离线路由逻辑。V2 使用独立的 `AEGIS_LLM_*` 配置。
 - **向量与 OCR**　默认 `EMBEDDING_PROVIDER=mock`，适合检查流程。使用 SiliconFlow 时设置 `EMBEDDING_PROVIDER=siliconflow` 和 `SILICONFLOW_API_KEY`。视觉识别可使用同一服务，PaddleOCR 另需 `PADDLEOCR_TOKEN`。本地向量索引保存在 `data/` 下。
 - **对象存储**　使用文档存储功能前配置 `MINIO_ENDPOINT`、`MINIO_ACCESS_KEY`、`MINIO_SECRET_KEY` 和 `MINIO_BUCKET`。缺少必要配置时跳过 MinIO 初始化。
 

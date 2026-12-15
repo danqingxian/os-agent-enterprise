@@ -1,0 +1,33 @@
+[Unit]
+Description=AegisOS v2 Agent Runtime
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+User=aegis-runtime
+StateDirectory=os-agent-runtime
+StateDirectoryMode=0700
+Environment=AEGIS_DATA_DIR=/var/lib/os-agent-runtime
+Environment=PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=-/etc/os-agent/runtime.env
+EnvironmentFile=/etc/os-agent/runtime-token.env
+WorkingDirectory=/opt/os-agent/agent-runtime
+ExecStart=/opt/os-agent/agent-runtime/.venv/bin/python -m uvicorn aegis.api:app --host 127.0.0.1 --port 19100 --workers 1
+Restart=on-failure
+RestartSec=5
+UMask=0077
+KillMode=control-group
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target
