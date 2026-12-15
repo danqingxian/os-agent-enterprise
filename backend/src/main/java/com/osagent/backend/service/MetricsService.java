@@ -36,7 +36,7 @@ public class MetricsService {
         List<Double> disk = new ArrayList<>();
         List<String> labels = new ArrayList<>();
         try {
-            Long nodeId = db.opt("select id from nodes order by id asc limit 1")
+            Long nodeId = db.opt("select id from nodes where node_name='local-kylin-node' order by id asc limit 1")
                     .map(r -> ((Number) r.get("id")).longValue()).orElse(null);
             if (nodeId != null) {
                 Map<String, List<Double>> trends = nodeMetrics.getTrendData(nodeId, range);

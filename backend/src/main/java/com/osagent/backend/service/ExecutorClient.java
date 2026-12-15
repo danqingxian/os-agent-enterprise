@@ -16,7 +16,10 @@ public class ExecutorClient {
     private final WebClient web = WebClient.builder().build();
     private final ExecutionTokenService tokens;
 
-    public ExecutorClient(ExecutionTokenService tokens) {
+    private final LegacyNodeBinding binding;
+
+    public ExecutorClient(ExecutionTokenService tokens, LegacyNodeBinding binding) {
+        this.binding = binding;
         this.tokens = tokens;
     }
 
@@ -39,6 +42,7 @@ public class ExecutorClient {
      * @param template 命令模板（用于 executor 未注册的工具，传 null 则仅用已注册工具）
      */
     public Map<String, Object> execute(Long runId, Long nodeId, String toolName, Map<String, Object> args, String token, boolean sandbox, String template) {
+        binding.requireManaged(nodeId);
         String endpoint = (sandbox || "docker".equalsIgnoreCase(sandboxMode))
             ? "/internal/tool/execute-sandbox"
             : "/internal/tool/execute";
@@ -81,6 +85,7 @@ public class ExecutorClient {
      */
     public Map<String, Object> executeStream(Long runId, Long nodeId, String toolName, Map<String, Object> args,
             String token, boolean sandbox, String template, Consumer<String> logSink) {
+        binding.requireManaged(nodeId);
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("runId", runId);
         body.put("nodeId", nodeId);
@@ -172,6 +177,7 @@ public class ExecutorClient {
      * 直接执行工具（用于指标采集，无需 runId）
      */
     public Map<String, Object> executeDirect(Long nodeId, String toolName, Map<String, Object> args) {
+        binding.requireManaged(nodeId);
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("runId", 0L);
         body.put("nodeId", nodeId);
@@ -192,6 +198,10 @@ public class ExecutorClient {
             .block();
     }
 
+    public void requireManagedNode(Long nodeId) {
+        binding.requireManaged(nodeId);
+    }
+
     /**
      * 获取沙箱状态
      */
@@ -202,7 +212,7 @@ public class ExecutorClient {
                 .header("X-Agent-Signature", hmac("sandbox:status"))
                 .retrieve()
                 .bodyToMono(Map.class)
-                .block();
+                .block(java.time.Duration.ofSeconds(5));
             return result instanceof Map m ? m : Map.of();
         } catch (Exception e) {
             return Map.of("error", e.getMessage());
@@ -217,7 +227,7 @@ public class ExecutorClient {
                 .header("X-Agent-Signature", hmac("whitelist:list"))
                 .retrieve()
                 .bodyToMono(Map.class)
-                .block();
+                .block(java.time.Duration.ofSeconds(5));
             return result instanceof Map m ? m : Map.of();
         } catch (Exception e) {
             return Map.of("error", e.getMessage());

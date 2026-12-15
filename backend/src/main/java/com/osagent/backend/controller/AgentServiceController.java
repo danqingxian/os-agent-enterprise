@@ -253,22 +253,8 @@ public class AgentServiceController {
             .map(r -> ((Number) r.get("id")).longValue())
             .orElse(0L);
 
-        SseEmitter emitter = sseHub.subscribe(latestRunId);
-
-        // 发送历史事件（用于重放）
-        List<String> buffer = sseHub.getEventBuffer(latestRunId);
-        for (String event : buffer) {
-            try {
-                String[] parts = event.split(":", 2);
-                if (parts.length == 2) {
-                    emitter.send(SseEmitter.event().name(parts[0]).data(parts[1]));
-                }
-            } catch (Exception e) {
-                log.warn("Replay event failed: {}", e.getMessage());
-            }
-        }
-
-        return emitter;
+        // SseHub.subscribe 已负责给首个订阅者回放缓冲，防止同一事件重复发送。
+        return sseHub.subscribe(latestRunId);
     }
 
     // ==================== Chat API ====================
@@ -332,6 +318,7 @@ public class AgentServiceController {
      */
     @GetMapping("/runs/{id}/stream")
     public SseEmitter streamRun(@PathVariable Long id) {
+        agentService.run(id);
         String replyId = "reply_" + id + "_" + Trace.traceId();
         sseHub.emitReplyStart(id, replyId, String.valueOf(id));
         return sseHub.subscribe(id);

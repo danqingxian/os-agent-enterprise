@@ -38,7 +38,7 @@ public class ReactExecutor {
     private final SseHub sse;
     private final CrossSessionMemoryService crossSessionMemory;
 
-    /** 挂起的高危审批请求: runId -> future(审批通过时返回执行令牌，拒绝/超时为 null) */
+    /** 挂起的高危审批请求: approvalId -> future(审批通过时返回执行令牌，拒绝/超时为 null) */
     private final ConcurrentHashMap<Long, CompletableFuture<String>> approvalWaiters = new ConcurrentHashMap<>();
     /** per-run 审批锁：同一 run 的多个审批请求串行化，避免并发覆盖 */
     private final ConcurrentHashMap<Long, Object> approvalLocks = new ConcurrentHashMap<>();
@@ -46,14 +46,9 @@ public class ReactExecutor {
     private final ConcurrentHashMap<Long, CompletableFuture<Boolean>> whitelistWaiters = new ConcurrentHashMap<>();
 
     /** 审批结果唤醒（由 ApprovalService 审批通过/驳回时调用）。返回 true 表示有挂起的审批被唤醒 */
-    public boolean resolveApproval(Long runId, boolean approved, String token) {
-        CompletableFuture<String> f = approvalWaiters.get(runId);
-        if (f != null) {
-            f.complete(approved ? token : null);
-            log.info("审批已处理 runId={} approved={}", runId, approved);
-            return true;
-        }
-        return false;
+    public boolean resolveApproval(Long approvalId, boolean approved, String token) {
+        CompletableFuture<String> pending = approvalWaiters.get(approvalId);
+        return pending != null && pending.complete(approved ? token : null);
     }
 
     /** 工具白名单确认结果唤醒（由 AgentController 调用）。返回 true 表示有挂起确认被唤醒 */
@@ -708,17 +703,21 @@ public class ReactExecutor {
                 Jsons.toJson(Map.of("tool", tool.get("name"), "args", args)),
                 "拒绝则跳过该工具，不影响其他诊断步骤", "PENDING",
                 new java.sql.Timestamp(System.currentTimeMillis() + APPROVAL_TIMEOUT_SECONDS * 1000));
-            sse.emit(runId, "approval", sseEvent(state, "runId", runId, "approvalId", aid, "status", "PENDING"));
-            sse.emit(runId, "evidence", sseEvent(state, "runId", runId, "step", "SAFETY_CHECKING", "type", "safety",
-                "summary", "⏳ 高危操作待审批: " + tool.get("name"), "detail", Map.of("approvalId", aid)));
-
             CompletableFuture<String> waiter = new CompletableFuture<>();
-            approvalWaiters.put(runId, waiter);
+            approvalWaiters.put(aid, waiter);
             String token;
             try {
+                sse.emit(runId, "approval", sseEvent(state, "runId", runId, "approvalId", aid, "status", "PENDING"));
+                sse.emit(runId, "evidence", sseEvent(state, "runId", runId, "step", "SAFETY_CHECKING", "type", "safety",
+                    "summary", "⏳ 高危操作待审批: " + tool.get("name"), "detail", Map.of("approvalId", aid)));
                 token = waiter.get(APPROVAL_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             } finally {
-                approvalWaiters.remove(runId);
+                approvalWaiters.remove(aid, waiter);
+                if (!waiter.isDone()) {
+                    db.update("update approval_orders set status=case when expires_at<=current_timestamp "
+                        + "then 'EXPIRED' else 'CANCELLED' end, decided_at=current_timestamp "
+                        + "where id=? and status='PENDING'", aid);
+                }
             }
             sse.emit(runId, "evidence", sseEvent(state, "runId", runId, "step", "SAFETY_CHECKING", "type", "safety",
                 "summary", token != null ? "✅ 高危操作已获审批，继续执行 " + tool.get("name")

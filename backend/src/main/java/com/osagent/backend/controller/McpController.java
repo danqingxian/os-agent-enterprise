@@ -2,15 +2,15 @@ package com.osagent.backend.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.osagent.backend.db.Db;
-import com.osagent.backend.security.JwtService;
+import com.osagent.backend.security.SecurityUtil;
+import com.osagent.backend.service.LegacyNodeBinding;
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.osagent.backend.service.AuditService;
 import com.osagent.backend.service.ExecutorClient;
 import com.osagent.backend.service.SafetyGatewayService;
 import com.osagent.backend.service.ToolRegistryService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -33,6 +33,7 @@ import java.util.*;
  */
 @RestController
 @RequestMapping("/mcp")
+@PreAuthorize("hasAuthority('tool:exec:read')")
 public class McpController {
 
     private static final Logger log = LoggerFactory.getLogger(McpController.class);
@@ -46,20 +47,17 @@ public class McpController {
     private final SafetyGatewayService safety;
     private final ExecutorClient executor;
     private final AuditService audit;
-    private final JwtService jwt;
+    private final LegacyNodeBinding binding;
     private final ObjectMapper mapper = new ObjectMapper();
 
-    @Value("${app.mcp.access-token:}")
-    private String mcpToken;
-
     public McpController(Db db, ToolRegistryService registry, SafetyGatewayService safety,
-                         ExecutorClient executor, AuditService audit, JwtService jwt) {
+                         ExecutorClient executor, AuditService audit, LegacyNodeBinding binding) {
         this.db = db;
         this.registry = registry;
         this.safety = safety;
         this.executor = executor;
         this.audit = audit;
-        this.jwt = jwt;
+        this.binding = binding;
     }
 
     /**
@@ -67,12 +65,7 @@ public class McpController {
      * 通知类消息（notifications/*）按 JSON-RPC 规范没有响应体，这里返回 202 Accepted。
      */
     @PostMapping(consumes = MediaType.ALL_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<Object> rpc(@RequestHeader(value = "Authorization", required = false) String authorization,
-                                      @RequestBody(required = false) Object body) {
-        if (!authorized(authorization)) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                .body(error(null, -32001, "unauthorized: 需要 Bearer <JWT> 或已配置的 MCP_ACCESS_TOKEN"));
-        }
+    public ResponseEntity<Object> rpc(@RequestBody(required = false) Object body) {
         if (body instanceof List<?> batch) {
             List<Object> out = new ArrayList<>();
             for (Object one : batch) {
@@ -87,8 +80,7 @@ public class McpController {
 
     /** 便于运维自检：GET 返回服务端能力概览（非 MCP 协议的一部分）。 */
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
-    public Map<String, Object> info(@RequestHeader(value = "Authorization", required = false) String authorization) {
-        if (!authorized(authorization)) return Map.of("error", "unauthorized");
+    public Map<String, Object> info() {
         return Map.of(
             "protocol", "MCP / JSON-RPC 2.0 over Streamable HTTP",
             "protocolVersion", DEFAULT_PROTOCOL_VERSION,
@@ -99,16 +91,13 @@ public class McpController {
             "writePolicy", "MCP 调用不携带审批票据，变更类工具在此拒绝，须走 /chat 审批闭环");
     }
 
-    private boolean authorized(String authorization) {
-        String token = authorization != null && authorization.startsWith("Bearer ")
-            ? authorization.substring(7).trim() : "";
-        if (token.isEmpty()) return false;
-        if (mcpToken != null && !mcpToken.isBlank() && mcpToken.equals(token)) return true;
-        try {
-            return jwt.verify(token) != null;
-        } catch (Exception e) {
-            return false;
-        }
+    private Long callerId() {
+        Long id = SecurityUtil.userId();
+        return id > 0 ? id : null;
+    }
+
+    private boolean mayAccess(Map<String, Object> tool) {
+        return !"agent_ops".equals(tool.get("executor_account")) || SecurityUtil.canExecChange();
     }
 
     @SuppressWarnings("unchecked")
@@ -150,19 +139,20 @@ public class McpController {
                     return error(id, -32601, "method not found: " + method);
             }
         } catch (Exception e) {
-            log.warn("MCP 方法 {} 处理失败: {}", method, e.getMessage());
-            return error(id, -32603, "internal error: " + e.getMessage());
+            log.warn("MCP 方法 {} 处理失败，类型 {}", method, e.getClass().getSimpleName());
+            return error(id, -32603, "MCP 工具服务暂不可用");
         }
     }
 
     /** 工具清单：直接来自工具注册表，与 /chat 用的是同一份元数据，不存在两套工具定义。 */
     private List<Map<String, Object>> listTools() {
         List<Map<String, Object>> rows = db.list(
-            "select name, title, description, category, risk_level, mode, input_schema, approval_required "
+            "select name, title, description, category, risk_level, mode, input_schema, approval_required, executor_account "
             + "from tools where enabled=TRUE order by name");
         List<Map<String, Object>> out = new ArrayList<>();
         for (Map<String, Object> t : rows) {
             String name = String.valueOf(t.get("name"));
+            if (!mayAccess(t)) continue;
             boolean change = isChangeTool(t);
             String desc = String.valueOf(t.getOrDefault("description", t.getOrDefault("title", name)));
             out.add(Map.of(
@@ -186,7 +176,7 @@ public class McpController {
         Object approval = t.get("approval_required");
         boolean needsApproval = Boolean.TRUE.equals(approval)
             || (approval instanceof Number n && n.intValue() == 1);
-        return mode.startsWith("CHANGE") || needsApproval;
+        return !"READ_ONLY".equals(mode) || needsApproval;
     }
 
     /**
@@ -230,13 +220,16 @@ public class McpController {
             ? (Map<String, Object>) mapper.convertValue(m, Map.class) : new LinkedHashMap<>();
         if (name.isEmpty()) return error(id, -32602, "invalid params: name required");
 
-        Optional<Map<String, Object>> found = db.opt(
-            "select * from tools where name=? and enabled=TRUE order by id limit 1", name);
-        if (found.isEmpty()) return error(id, -32602, "unknown tool: " + name);
-        Map<String, Object> tool = found.get();
+        Map<String, Object> tool = registry.get(name);
+        if (tool == null) return error(id, -32602, "unknown tool: " + name);
+        if (!mayAccess(tool)) {
+            audit.log(callerId(), "MCP_TOOL_CALL_REFUSED", "tool", name,
+                Map.of("tool", name, "reason", "permission denied"), "中");
+            return toolError(id, "当前身份无权调用此工具");
+        }
 
         if (isChangeTool(tool)) {
-            audit.log(null, "MCP_TOOL_CALL_REFUSED", "tool", name,
+            audit.log(callerId(), "MCP_TOOL_CALL_REFUSED", "tool", name,
                 Map.of("tool", name, "args", args, "reason", "change tool via MCP"), "中");
             return toolError(id, "工具 " + name + " 属于变更类动作。MCP 通道不签发审批票据，"
                 + "执行器在内核层面也不会放行写操作。请在本系统 /chat 内发起，经安全校验与人工审批后执行。");
@@ -244,27 +237,26 @@ public class McpController {
 
         // 与 /chat 相同的安全网关：MCP 不是绕过护栏的旁路
         Map<String, Object> verdict = safety.validateToolCall(0L, tool, args);
-        if ("BLOCK".equals(String.valueOf(verdict.get("decision")))) {
-            audit.log(null, "MCP_TOOL_CALL_BLOCKED", "tool", name,
+        if (!"ALLOW".equals(verdict.get("decision"))) {
+            audit.log(callerId(), "MCP_TOOL_CALL_BLOCKED", "tool", name,
                 Map.of("tool", name, "args", args, "verdict", verdict), "高");
-            return toolError(id, "安全网关拒绝：" + verdict.getOrDefault("reason", "命中阻断策略"));
+            return toolError(id, "安全策略拒绝或要求人工审批，此通道不能执行");
         }
 
-        long nodeId = db.opt("select id from nodes order by id limit 1")
-            .map(n -> ((Number) n.get("id")).longValue()).orElse(1L);
+        long nodeId = binding.id();
         Map<String, Object> out;
         try {
             out = executor.execute(0L, nodeId, name, args, null, false,
-                String.valueOf(tool.getOrDefault("template", "")));
+                Objects.toString(tool.get("template"), ""));
         } catch (Exception e) {
-            return toolError(id, "执行器不可用：" + e.getMessage());
+            return toolError(id, "执行器不可用");
         }
         if (out == null) return toolError(id, "执行器无响应");
 
         String status = String.valueOf(out.getOrDefault("status", "FAILED"));
         String stdout = String.valueOf(out.getOrDefault("stdout", ""));
         String stderr = String.valueOf(out.getOrDefault("stderr", ""));
-        audit.log(null, "MCP_TOOL_CALL", "tool", name,
+        audit.log(callerId(), "MCP_TOOL_CALL", "tool", name,
             Map.of("tool", name, "args", args, "status", status, "exitCode", out.getOrDefault("exitCode", 0)), "低");
 
         boolean failed = !"SUCCESS".equals(status) && !"DRY_RUN".equals(status);

@@ -26,7 +26,9 @@ public class NodeMetricsService {
     private volatile Instant lastCollectTime = Instant.EPOCH;
     private static final long CACHE_TTL_SECONDS = 15;
 
-    public NodeMetricsService(Db db) {
+    private final LegacyNodeBinding binding;
+    public NodeMetricsService(Db db, LegacyNodeBinding binding) {
+        this.binding = binding;
         this.db = db;
     }
 
@@ -170,6 +172,10 @@ public class NodeMetricsService {
      * 采集当前节点的完整指标
      */
     public Map<String, Object> collectMetricsForNode(Long nodeId) {
+        binding.requireManaged(nodeId);
+        if (!binding.localMetricsAvailable()) {
+            throw new IllegalStateException("旧工作台仅采集同机 Linux 指标，当前节点无可用采集源");
+        }
         double cpu = getCpuUsage();
         double memory = getMemoryUsage();
         double disk = getDiskUsage();
@@ -225,9 +231,8 @@ public class NodeMetricsService {
             return cachedMetrics;
         }
         Map<Long, Map<String, Object>> result = new HashMap<>();
-        List<Map<String, Object>> nodes = db.list("select id from nodes where status='ONLINE'");
-        for (Map<String, Object> node : nodes) {
-            Long nodeId = ((Number) node.get("id")).longValue();
+        if (binding.localMetricsAvailable()) {
+            Long nodeId = binding.id();
             result.put(nodeId, collectMetricsForNode(nodeId));
         }
         cachedMetrics = result;
@@ -239,6 +244,8 @@ public class NodeMetricsService {
      * 获取单个节点的历史指标趋势
      */
     public Map<String, List<Double>> getTrendData(Long nodeId, String range) {
+        binding.requireManaged(nodeId);
+        if (!binding.localMetricsAvailable()) return Map.of();
         int limit = switch (range) {
             case "7d" -> 168;  // 7天 * 24小时
             case "30d" -> 720;
@@ -294,7 +301,7 @@ public class NodeMetricsService {
                 "from notifications order by id desc limit 50"
             );
 
-            if (alerts.isEmpty()) {
+            if (alerts.isEmpty() && binding.localMetricsAvailable()) {
                 alerts = generateRealtimeAlerts();
             }
 
@@ -307,7 +314,7 @@ public class NodeMetricsService {
                     } catch (Exception ignored) {}
                 }
                 if (!alert.containsKey("node") || alert.get("node") == null) {
-                    alert.put("node", "local-kylin-node");
+                    alert.put("node", "未关联节点");
                 }
             }
 

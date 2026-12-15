@@ -594,7 +594,13 @@ const nodeRows = ref<any[]>([]);
 const alertRows = ref<any[]>([]);
 const dashSummary = ref<any>({});
 
-const agentStatus = ref({
+interface DashboardAgentStatus {
+  active: boolean;
+  mode: string;
+  memoryStats: Record<string, unknown>;
+  inspectionReport: { totalNodes: number; healthy: number; warning: number; critical: number } | null;
+}
+const agentStatus = ref<DashboardAgentStatus>({
   active: false,
   mode: '辅助模式',
   memoryStats: {},

@@ -253,7 +253,7 @@
                         </div>
                           <span class="pp-task-label">{{ task.label }}</span>
                           <span v-if="(task.thinkingSteps || []).length" class="pp-step-count">
-                            {{ task.thinkingSteps.length }} 步
+                            {{ task.thinkingSteps?.length }} 步
                           </span>
                           <span :class="['pp-task-status', task.status]">
                             <span v-if="task.status === 'running'" class="status-spinner-sm"></span>
@@ -377,7 +377,7 @@
                         </div>
                         <span class="pp-task-label">{{ task.label }}</span>
                         <span v-if="(task.thinkingSteps || []).length" class="pp-step-count">
-                          {{ task.thinkingSteps.length }} 步
+                          {{ task.thinkingSteps?.length }} 步
                         </span>
                         <span :class="['pp-task-status', task.status]">
                           <span v-if="task.status === 'running'" class="status-spinner-sm"></span>
@@ -1093,7 +1093,7 @@ import { api } from "../api";
 import { sseUrl } from "../api/http";
 import { ElMessage, ElMessageBox } from "element-plus";
 import * as echarts from "echarts";
-import { marked } from "marked";
+import { Marked } from "marked";
 import hljs from "highlight.js";
 import "highlight.js/styles/github.css";
 import robotImg from "../assets/robot.png";
@@ -1123,14 +1123,17 @@ import {
 } from "@element-plus/icons-vue";
 import { useAuth } from "../stores/auth";
 
-marked.setOptions({
+const marked = new Marked({
   breaks: true,
   gfm: true,
-  highlight(code: string, lang: string) {
-    if (lang && hljs.getLanguage(lang)) {
-      return hljs.highlight(code, { language: lang }).value;
-    }
-    return hljs.highlightAuto(code).value;
+  renderer: {
+    code({ text, lang }) {
+      const language = lang?.trim().split(/\s+/)[0];
+      const html = language && hljs.getLanguage(language)
+        ? hljs.highlight(text, { language }).value
+        : hljs.highlightAuto(text).value;
+      return '<pre><code class="hljs">' + html + '</code></pre>';
+    },
   },
 });
 
@@ -1170,6 +1173,7 @@ function handleCitationClick(event: MouseEvent, citations?: Citation[]) {
 }
 
 interface Message {
+  _thinkCollapsed?: boolean;
   role: string;
   content: string;
   status?: string;
@@ -2081,7 +2085,10 @@ async function confirmRename() {
 }
 
 /* 沙箱状态 */
-const sandboxStatus = ref<{ status: string; containers: number; memory: string } | null>(null);
+const sandboxStatus = ref<{
+  status: string; containers: number; memory: string;
+  mode: string; dockerAvailable: boolean; timeout: number;
+} | null>(null);
 async function loadSboxStatus() {
   try {
     const r: any = await api.agentCore.sandboxStatus();
@@ -2468,7 +2475,7 @@ function connectSSE(runId: string | number) {
             // 后台会话失败：标记运行时步骤
             const sid = generatingSessionId.value;
             if (sid) {
-              const rt = _sessionRuntimeState.get(sid);
+              const rt: SessionRuntimeState | undefined = _sessionRuntimeState.get(sid);
               if (rt) {
                 const s = rt.thinkingSteps.find(x => x.key === d.status);
                 if (s) s.status = "failed";
@@ -2486,7 +2493,7 @@ function connectSSE(runId: string | number) {
           else {
             const sid = generatingSessionId.value;
             if (sid) {
-              const rt = _sessionRuntimeState.get(sid);
+              const rt: SessionRuntimeState | undefined = _sessionRuntimeState.get(sid);
               if (rt) rt.thinkingSteps.forEach(s => { if (s.status !== "failed") s.status = "done"; });
             }
           }
@@ -2737,7 +2744,7 @@ function connectSSE(runId: string | number) {
           markAllDone();
         } else if (sid) {
           // 后台会话完成：标记运行时步骤为完成
-          const rt = _sessionRuntimeState.get(sid);
+          const rt: SessionRuntimeState | undefined = _sessionRuntimeState.get(sid);
           if (rt) {
             rt.thinkingSteps.forEach(s => { if (s.status !== "failed") s.status = "done"; });
           }
@@ -2787,7 +2794,7 @@ function connectSSE(runId: string | number) {
           subTaskProgress.value = [];
         } else if (sid) {
           // 后台会话完成：保存到运行时状态，供切回时恢复
-          const rt = _sessionRuntimeState.get(sid);
+          const rt: SessionRuntimeState | undefined = _sessionRuntimeState.get(sid);
           if (rt) {
             rt.messages.push(msg);
           }

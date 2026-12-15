@@ -197,14 +197,21 @@ const loading = ref(false);
 const kpiLoading = ref(false);
 const policyTab = ref('policies');
 
-const policyTemplates = [
+interface PolicyTemplate {
+  name: string;
+  desc: string;
+  risk: string;
+  action: string;
+  applied?: boolean;
+}
+const policyTemplates = ref<PolicyTemplate[]>([
   { name: '高危命令拦截', desc: '检测并拦截 rm -rf、dd、mkfs 等危险命令', risk: '高', action: 'BLOCK' },
   { name: '敏感文件访问控制', desc: '限制对 /etc/shadow、SSH 私钥等敏感文件的读取', risk: '高', action: 'BLOCK' },
   { name: '网络端口扫描检测', desc: '检测 nmap 等端口扫描工具的使用，告警并记录', risk: '中', action: 'ALERT' },
   { name: '大流量数据传输告警', desc: '监控超过 500MB 的数据传输，触发审批流程', risk: '中', action: 'APPROVAL' },
   { name: '系统服务变更通知', desc: '对 systemctl 操作进行记录并通知管理员', risk: '低', action: 'ALERT' },
   { name: '配置变更审计', desc: '对 nginx、mysql 等配置文件修改进行完整审计', risk: '低', action: 'AUDIT' }
-];
+]);
 
 const pStatusFilter = ref('');
 const pRiskFilter = ref('');
@@ -224,7 +231,7 @@ const policyKpi = ref({ total:0, enabled:0, enabledRate:0, highRisk:0, midRisk:0
 let policyTrendChart: echarts.ECharts | null = null;
 
 const newPolicy = ref({ name:'', desc:'', risk:'中' });
-const appliedTemplate = ref<any>(null);  // 当前从哪个模板创建的
+const appliedTemplate = ref<PolicyTemplate | null>(null);  // 当前从哪个模板创建的
 
 function mapRisk(r: any): string {
   if (!r) return '低';
@@ -355,7 +362,7 @@ async function batchEnable(status: string) {
   if (fail === 0) ElMessage.success(`已批量${status} ${success} 条策略`);
   else ElMessage.warning(`成功 ${success} 条，失败 ${fail} 条`);
 }
-function applyPolicyTemplate(tpl: any) {
+function applyPolicyTemplate(tpl: PolicyTemplate) {
   newPolicy.value = { name: tpl.name, desc: tpl.desc, risk: tpl.risk };
   appliedTemplate.value = tpl;
   showNewPolicyDialog.value = true;

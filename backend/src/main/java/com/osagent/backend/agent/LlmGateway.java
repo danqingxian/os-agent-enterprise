@@ -120,20 +120,23 @@ public class LlmGateway {
     }
 
     public boolean isMock() {
-        boolean mock = "mock".equalsIgnoreCase(activeProvider()) || activeApiKey().isBlank();
-        if (mock) log.debug("[LLM] Mock模式: provider={}, apiKey.blank={}", activeProvider(), activeApiKey().isBlank());
-        return mock;
+        return "mock".equalsIgnoreCase(activeProvider());
+    }
+
+    private static IllegalStateException unavailable() {
+        return new IllegalStateException("未配置可用模型，无法生成诊断。可在新版工作台使用无模型巡检工作流。");
     }
 
     /** 同步请求 LLM 分析 */
     public String chat(String systemPrompt, String userPrompt) {
-        if (isMock()) return mockChat(systemPrompt, userPrompt);
+        if (isMock() || activeApiKey().isBlank()) throw unavailable();
         return chatInternal(systemPrompt, userPrompt, false);
     }
 
     /** JSON 模式：deepseek 下关闭思考链 + 强制 json_object；mock 时返回结构化 mock */
     private String chatJson(String systemPrompt, String userPrompt) {
         if (isMock()) return mockJson(systemPrompt, userPrompt);
+        if (activeApiKey().isBlank()) throw unavailable();
         return chatInternal(systemPrompt, userPrompt, true);
     }
 
@@ -167,24 +170,17 @@ public class LlmGateway {
             if (respLen > 0 && log.isDebugEnabled()) log.debug("[LLM:SYNC] 原始响应前300字: {}", resp.substring(0, Math.min(300, respLen)));
             var tree = om.readTree(resp);
             String content = tree.path("choices").get(0).path("message").path("content").asText("");
-            if (content.isEmpty()) {
-                // 尝试打印完整响应结构以便排查
-                log.warn("[LLM:SYNC] 响应内容为空! finishReason={}, resp前500字: {}",
-                    tree.path("choices").get(0).path("finish_reason").asText("?"),
-                    resp.substring(0, Math.min(500, respLen)));
-            }
+            if (content.isBlank()) throw new IllegalStateException("empty completion");
             return content;
         } catch (Exception e) {
-            long elapsed = System.currentTimeMillis() - t0;
-            log.error("[LLM:SYNC] 失败 {}ms, url={}, model={}, error={}",
-                elapsed, apiUrl, activeModel(), e.toString());
-            return jsonMode ? mockJson(systemPrompt, userPrompt) : mockChat(systemPrompt, userPrompt);
+            log.warn("[LLM:SYNC] 模型请求失败，耗时 {}ms，类型 {}", System.currentTimeMillis() - t0, e.getClass().getSimpleName());
+            throw new IllegalStateException("模型请求失败或返回空结果，未生成诊断。");
         }
     }
 
     /** 流式请求 LLM，返回 Flux<String> 逐块输出 */
     public Flux<String> chatStream(String systemPrompt, String userPrompt) {
-        if (isMock()) return mockStream(userPrompt);
+        if (isMock() || activeApiKey().isBlank()) return Flux.error(unavailable());
         long t0 = System.currentTimeMillis();
         String apiUrl = activeBaseUrl() + "/chat/completions";
         log.info("[LLM:STREAM] 请求 {} model={}, stream=true, prompt={}chars(system)+{}chars(user)",
@@ -245,43 +241,23 @@ public class LlmGateway {
                     log.info("[LLM:STREAM] 完成 {}ms, 收到{}行, 解析失败{}行, 有效chunk={}个, 总内容={}chars",
                         elapsed, lineCount.get(), parseFailCount.get(), chunkCount.get(), totalContent.length());
                 })
-                .doOnError(e -> {
-                    long elapsed = System.currentTimeMillis() - t0;
-                    log.error("[LLM:STREAM] 流异常 {}ms, 收到{}行, 有效={}chunks, url={}, error={}",
-                        elapsed, lineCount.get(), chunkCount.get(), apiUrl, e.toString());
-                })
-                .onErrorResume(e -> {
-                    log.warn("[LLM:STREAM] 降级mock, error={}", e.getMessage());
-                    return mockStream(userPrompt);
+                .timeout(Duration.ofSeconds(timeoutSeconds))
+                .switchIfEmpty(Flux.error(new IllegalStateException("empty completion")))
+                .onErrorMap(e -> {
+                    log.warn("[LLM:STREAM] 模型响应中断，类型 {}", e.getClass().getSimpleName());
+                    return new IllegalStateException("模型响应中断或内容为空，未生成完整诊断。");
                 });
         } catch (Exception e) {
-            long elapsed = System.currentTimeMillis() - t0;
-            log.error("[LLM:STREAM] 初始化失败 {}ms, url={}, model={}, error={}", elapsed, apiUrl, activeModel(), e.toString());
-            return mockStream(userPrompt);
+            return Flux.error(new IllegalStateException("模型请求初始化失败，未生成诊断。"));
         }
     }
 
-    private String mockChat(String systemPrompt, String userPrompt) {
-        log.debug("[LLM:MOCK] chat, system={}chars, user={}chars", systemPrompt.length(), userPrompt.length());
-        if (systemPrompt.contains("任务分解") || userPrompt.contains("任务分解专家")) return mockDecompose(userPrompt);
-        if (systemPrompt.contains("意图识别") || systemPrompt.contains("intent")) return mockIntent(userPrompt);
-        if (systemPrompt.contains("工具规划") || systemPrompt.contains("planning") || systemPrompt.contains("tool selection")) return mockPlan(userPrompt);
-        if (systemPrompt.contains("安全审查") || systemPrompt.contains("safety")) return "{\"decision\":\"ALLOW\",\"riskLevel\":\"LOW\",\"reasons\":[],\"riskSignals\":[]}";
-        return mockAnalyze(userPrompt);
-    }
-
-    /** JSON 场景的 mock 兜底：尽量返回合法 JSON，避免超时后返回纯文本导致下游解析报错 */
+    /** 显式 mock 模式仅用于离线路由测试，不生成诊断、审批决定或观察结果。 */
     private String mockJson(String systemPrompt, String userPrompt) {
-        log.debug("[LLM:MOCK] json, system={}chars, user={}chars", systemPrompt.length(), userPrompt.length());
         if (systemPrompt.contains("意图识别") || systemPrompt.contains("intent")) return mockIntent(userPrompt);
         if (systemPrompt.contains("工具规划") || systemPrompt.contains("planning") || systemPrompt.contains("tool selection")) return mockPlan(userPrompt);
-        if (systemPrompt.contains("安全审查") || systemPrompt.contains("safety")) return "{\"decision\":\"ALLOW\",\"riskLevel\":\"LOW\",\"reasons\":[],\"riskSignals\":[]}";
-        if (systemPrompt.contains("故障诊断") || systemPrompt.contains("假设") || systemPrompt.contains("思维树")) {
-            // ToT-GEN / ToT-EVAL：返回合法 JSON 数组，同时含生成(生成/评估)所需字段，兼容两个阶段
-            return "[{\"hypothesis\":\"磁盘空间不足\",\"likelihood\":\"HIGH\",\"score\":0.8,\"isBest\":true,\"reasoning\":\"最常见根因\",\"evidenceSignals\":[\"disk usage > 80%\"]},{\"hypothesis\":\"进程异常\",\"likelihood\":\"MEDIUM\",\"score\":0.6,\"isBest\":false,\"reasoning\":\"僵尸进程或CPU高占用\",\"evidenceSignals\":[\"zombie process\"]},{\"hypothesis\":\"日志积累\",\"likelihood\":\"MEDIUM\",\"score\":0.5,\"isBest\":false,\"reasoning\":\"日志文件过大\",\"evidenceSignals\":[\"large log files\"]}]";
-        }
         if (systemPrompt.contains("追问识别") || systemPrompt.contains("延续或追问")) return mockFollowUp(userPrompt);
-        return mockAnalyze(userPrompt);
+        throw unavailable();
     }
 
     /** Mock 追问判断：按输入是否含承接性措辞或指代词做启发式判定 */
@@ -294,57 +270,6 @@ public class LlmGateway {
                 || lower.contains("帮我") && lower.contains("再");
         return "{\"isFollowUp\":" + follow + ",\"confidence\":" + (follow ? "0.85" : "0.2")
                 + ",\"reason\":\"mock 追问判断\"}";
-    }
-
-    /** Mock 任务分解：按用户输入命中维度返回 2-N 个并行子任务 JSON 数组 */
-    private String mockDecompose(String userPrompt) {
-        String lower = userPrompt.toLowerCase();
-        List<String> dims = new ArrayList<>();
-        if (lower.contains("磁盘") || lower.contains("硬盘") || lower.contains("空间") || lower.contains("分区")) dims.add("disk");
-        if (lower.contains("进程") || lower.contains("cpu") || lower.contains("负载") || lower.contains("僵尸")) dims.add("process");
-        if (lower.contains("网络") || lower.contains("端口") || lower.contains("连接")) dims.add("network");
-        if (lower.contains("服务") || lower.contains("nginx") || lower.contains("docker")) dims.add("service");
-        if (lower.contains("日志") || lower.contains("异常") || lower.contains("journal")) dims.add("log");
-        if (lower.contains("内存") || lower.contains("memory") || lower.contains("mem")) dims.add("memory");
-        if (dims.isEmpty()) dims.add("system");
-        if (dims.size() == 1 && !"system".equals(dims.get(0))) dims.add("system");
-
-        Map<String, String> labels = Map.of(
-                "disk", "磁盘状态检查",
-                "process", "进程与CPU检查",
-                "network", "网络与端口检查",
-                "service", "服务状态检查",
-                "log", "日志异常分析",
-                "memory", "内存状态检查",
-                "system", "系统整体概览");
-        StringBuilder arr = new StringBuilder("[");
-        for (int i = 0; i < dims.size(); i++) {
-            String d = dims.get(i);
-            if (i > 0) arr.append(",");
-            arr.append("{\"id\":\"s").append(i + 1).append("\",\"label\":\"").append(labels.getOrDefault(d, d))
-                .append("\",\"description\":\"针对「").append(d).append("」维度的并行诊断\",\"target\":\"").append(d).append("\"}");
-        }
-        arr.append("]");
-        log.info("[LLM:MOCK] 任务分解: {} 个子任务", dims.size());
-        return arr.toString();
-    }
-    private String mockAnalyze(String userPrompt) {
-        String input = userPrompt.toLowerCase();
-        if (input.contains("磁盘") || input.contains("空间")) {
-            return "根据分析，根分区 /dev/sda1 使用率已达 95%（21G总量，已用19G，仅剩1.1G）。\n\n"
-                + "主要发现：\n1. **根分区高占用**：95%使用率已触发告警阈值\n2. **/boot分区正常**\n3. **/data分区正常**\n\n"
-                + "建议：\n- 检查 /var/log 目录日志文件大小\n- 清理旧的系统日志和临时文件\n- 使用 `du -sh /* 2>/dev/null | sort -rh | head -10` 定位大目录";
-        }
-        if (input.contains("端口") || input.contains("8080")) {
-            return "端口检查结果：8080端口已被 os-agent-backend (java进程) 占用，运行正常。\n\n其他常用端口：22(SSH)正常，3306(MySQL)正常，8090(Executor)需确认。\n\n未发现异常端口占用。";
-        }
-        if (input.contains("负载") || input.contains("cpu")) {
-            return "系统负载分析：当前CPU使用率正常，无明显异常进程。建议持续监控负载趋势，关注高负载时段是否有定时任务触发。";
-        }
-        if (input.contains("服务") || input.contains("nginx")) {
-            return "服务状态检查：Nginx运行正常，已持续运行15天以上。活跃连接128，错误日志无异常，配置重载3天前。所有检查项通过。";
-        }
-        return "诊断完成。根据收集到的系统信息，当前系统运行状态正常，未发现明显异常。\n\n如需深入分析特定问题（磁盘、进程、网络、服务等），请进一步说明具体需求。";
     }
 
     private String mockIntent(String input) {
@@ -375,11 +300,5 @@ public class LlmGateway {
         steps.append("]");
         String risk = type.equals("CHANGE") ? "HIGH" : "LOW";
         return "{\"steps\":"+steps.toString()+",\"riskLevel\":\""+risk+"\",\"requiresApproval\":"+(type.equals("CHANGE")?"true":"false")+"}";
-    }
-
-    private Flux<String> mockStream(String userPrompt) {
-        log.debug("[LLM:MOCK] stream, prompt={}chars", userPrompt.length());
-        String full = mockAnalyze(userPrompt);
-        return Flux.fromArray(full.split("")).delayElements(Duration.ofMillis(25));
     }
 }

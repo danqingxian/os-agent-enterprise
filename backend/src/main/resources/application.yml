@@ -39,6 +39,11 @@ management:
   endpoint:
     health:
       show-details: when_authorized
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db,redis
 app:
   version: ${APP_VERSION:1.0.0}
   build-time: ${APP_BUILD_TIME:unknown}

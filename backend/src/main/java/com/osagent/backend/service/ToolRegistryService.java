@@ -25,7 +25,9 @@ public class ToolRegistryService {
             javaTool("os.log.journal_query", "Java NIO: 读取可访问的 /var/log 日志；无可读平面日志时执行 /usr/bin/journalctl --no-pager -n {limit}"),
             javaTool("os.service.status", "Java NIO: 读取 systemd unit、PID 文件和 /proc cmdline 判断 {serviceName} 状态"),
             javaTool("os.file.compress", "Java NIO: ZipOutputStream({source} -> {target})"),
-            javaTool("os.file.delete", "Java NIO: Files.deleteIfExists({path})"),
+            javaTool("os.file.copy", "Java NIO: 复制单个文件并回读校验"),
+        javaTool("os.file.openby", "Java /proc: 查询占用该文件的进程"),
+        javaTool("os.file.delete", "Java NIO: Files.deleteIfExists({path})"),
             javaTool("os.file.rmtree", "Java NIO: Files.walk({path}) 逆序递归删除"),
             javaTool("os.file.write", "Java NIO: Files.writeString({path}, {content})，写入后回读并逐字校验"),
             javaTool("os.file.edit", "Java NIO: Files.readString({path}) -> 应用 edits -> 原子写回"),
@@ -87,10 +89,10 @@ public class ToolRegistryService {
             result.put("command_note", builtin.source().equals("JAVA_NATIVE")
                     ? "该工具不启动 Shell；Executor 直接调用 Java/JDK 或读取 Linux 虚拟文件系统。花括号字段会在每次调用时替换为本次参数。"
                     : "Executor 根据当前系统和运行模式选择可用的命令路径；花括号字段会在每次调用时替换为本次参数。");
-        } else if (name.startsWith("os.composite.") || (template.startsWith("{") && template.contains("\"steps\""))) {
+        } else if (name.startsWith("os.composite.") || (template.startsWith("{") && template.contains("\"composite\""))) {
             result.put("command_source", "COMPOSITE");
             result.put("actual_command", template.isBlank() ? "组合工具：按已配置步骤依次调用子工具" : template);
-            result.put("command_note", "该工具由 Backend 编排多个子工具；展示内容是当前实际编排配置。每个子工具的实际执行方式可在对应工具详情中查看。");
+            result.put("command_note", "该工具由 Executor 编排多个子工具；展示内容是当前实际编排配置。每个子工具的实际执行方式可在对应工具详情中查看。");
         } else if (!template.isBlank()) {
             result.put("command_source", "DATABASE_TEMPLATE");
             result.put("actual_command", template);

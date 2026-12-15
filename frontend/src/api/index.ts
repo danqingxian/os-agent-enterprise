@@ -12,7 +12,9 @@ export const api = {
     health: () => http.get('/agentservice/health'), agentStatus: () => http.get('/agentservice/agent-status'), sessions: () => http.get('/agentservice/sessions'), createAgent: (d: any) => http.post('/agentservice/sessions', d), deleteAgent: (id: any) => http.delete(`/agentservice/sessions/${id}`), sandboxStatus: () => http.get('/agentservice/sandbox/status'), models: () => http.get('/agentservice/models'), modelCreate: (d: any) => http.post('/agentservice/models', d), modelUpdate: (id: any, d: any) => http.put(`/agentservice/models/${id}`, d), modelDelete: (id: any) => http.delete(`/agentservice/models/${id}`), perceive: (nodeId?: any) => http.get('/agentservice/perceive', { params: { nodeId } }), inspectionReport: () => http.get('/agentservice/inspection'), memoryStats: () => http.get('/agentservice/memory/stats'), optimize: () => http.post('/agentservice/optimize'), setProactiveMode: (enabled: boolean) => http.post('/agentservice/proactive', { enabled }),
     proactiveStatus: () => http.get('/agentservice/proactive'), getHealth: (nodeId?: any) => http.get('/agentservice/health/node', { params: { nodeId } }),// 指标趋势
     metricsTrend: (range?: string) => http.get('/metrics/trend', { params: { range: range || '24h' } }),// 任务详情
-    runDetail: (id: any) => http.get(`/api/v2/runs/${id}/detail`), runSteps: (id: any) => http.get(`/api/v2/runs/${id}/steps`), runInvocations: (id: any) => http.get(`/api/v2/runs/${id}/invocations`), runLogs: (id: any) => http.get(`/api/v2/runs/${id}/logs`),// 审批详情\n    approvalDetail: (id: any) => http.get(`/api/v2/approvals/${id}/detail`),
+    runDetail: (id: any) => http.get(`/api/v2/runs/${id}/detail`), runSteps: (id: any) => http.get(`/api/v2/runs/${id}/steps`), runInvocations: (id: any) => http.get(`/api/v2/runs/${id}/invocations`), runLogs: (id: any) => http.get(`/api/v2/runs/${id}/logs`),
+    // 审批详情
+    approvalDetail: (id: number | string) => http.get(`/api/v2/approvals/${id}/detail`),
     // 审计统计
     auditStats: () => http.get('/api/v2/audit/stats'),
     // 知识库管理

@@ -84,32 +84,57 @@ public class ApprovalService {
    }
  }
 
- public Map<String,Object> approve(Long id,String comment){
-   Map<String,Object> a=db.one("select * from approval_orders where id=?",id);
-   if (a == null) throw new RuntimeException("审批单不存在: " + id);
-   String curStatus = String.valueOf(a.getOrDefault("status",""));
-   // 幂等保护：审批单已处理（批准/驳回/过期/取消）则直接返回，避免双击或前端重试导致重复执行变更工具
-   if (!"PENDING".equals(curStatus)) return Map.of("approvalId",id,"status",curStatus,"alreadyDecided",true);
-   Long runId = ((Number)a.get("run_id")).longValue();
-   String token=tokens.issue(runId,id);
-   db.jdbc().update("update approval_orders set status='APPROVED',approver_id=?,comment=?,execution_token_hash=?,decided_at=current_timestamp where id=?",SecurityUtil.userId(),comment,Hashing.sha256(token),id);
-   // 优先唤醒挂起的智能/多智能体子任务；普通模式走原"审批后重执行"路径
-   if (!agent.resolveApproval(runId, true, token)) {
-     agent.executeAfterApproval(runId, token, id);
-   }
-   return Map.of("approvalId",id,"status","APPROVED");
+ public Map<String,Object> approve(Long id, String comment) {
+   return decide(id, comment, true);
  }
- public Map<String,Object> reject(Long id,String comment){
-   Map<String,Object> a=db.one("select * from approval_orders where id=?",id);
-   if (a == null) throw new RuntimeException("审批单不存在: " + id);
-   String curStatus = String.valueOf(a.getOrDefault("status",""));
-   if (!"PENDING".equals(curStatus)) return Map.of("approvalId",id,"status",curStatus,"alreadyDecided",true);
-   db.jdbc().update("update approval_orders set status='REJECTED',approver_id=?,comment=?,decided_at=current_timestamp where id=?",SecurityUtil.userId(),comment,id);
-   Long runId = ((Number)a.get("run_id")).longValue();
-   // 优先唤醒挂起的智能/多智能体子任务；普通模式走原"驳回终结"路径
-   if (!agent.resolveApproval(runId, false, null)) {
-     agent.finalizeRejection(runId,comment);
+
+ public Map<String,Object> reject(Long id, String comment) {
+   return decide(id, comment, false);
+ }
+
+ private Map<String,Object> decide(Long id, String comment, boolean approve) {
+   if (!SecurityUtil.hasPerm(approve ? "approval:approve" : "approval:reject")) {
+     throw new SecurityException("当前账号无审批操作权限");
    }
-   return Map.of("approvalId",id,"status","REJECTED");
+   Map<String,Object> order = db.one("select a.*, r.session_id from approval_orders a "
+       + "join agent_runs r on r.id=a.run_id where a.id=?", id);
+   if (!"PENDING".equals(order.get("status"))) return unchanged(id);
+   Long runId = ((Number) order.get("run_id")).longValue();
+   String token = approve ? tokens.issue(runId, id) : null;
+   String result = approve ? "APPROVED" : "REJECTED";
+   // The database arbitrates duplicate clicks and concurrent decisions. Only the winner resumes a run.
+   int changed = db.update("update approval_orders set status=?, approver_id=?, comment=?, "
+       + "execution_token_hash=?, decided_at=current_timestamp where id=? and status='PENDING' "
+       + "and (expires_at is null or expires_at>current_timestamp) "
+       + "and exists (select 1 from agent_runs r where r.id=approval_orders.run_id "
+       + "and r.status not in ('CANCELLED','BLOCKED','FAILED','SUCCESS'))",
+       result, SecurityUtil.userId(), comment, approve ? Hashing.sha256(token) : null, id);
+   if (changed != 1) {
+     int closed = db.update("update approval_orders set status=case when expires_at<=current_timestamp "
+         + "then 'EXPIRED' else 'CANCELLED' end, decided_at=current_timestamp where id=? and status='PENDING'", id);
+     if (closed == 1 && !agent.resolveApproval(id, false, null)) {
+       agent.finalizeRejection(runId, "审批已过期或任务已终止");
+     }
+     return unchanged(id);
+   }
+   if (!agent.resolveApproval(id, approve, token)) {
+     if (!approve) {
+       agent.finalizeRejection(runId, comment);
+     } else if (Jsons.map(String.valueOf(order.get("plan_json"))).get("steps") instanceof List<?> steps
+             && !steps.isEmpty()) {
+       agent.executeAfterApproval(runId, token, id);
+     } else {
+       // A ReAct step has no resumable plan after a restart. Never reinterpret it as a normal run.
+       agent.invalidateApproval(id, runId, ((Number) order.get("session_id")).longValue(),
+           "审批对应的执行上下文已失效，请重新发起任务");
+       return Map.of("approvalId", id, "status", "CANCELLED");
+     }
+   }
+   return Map.of("approvalId", id, "status", result);
+ }
+
+ private Map<String,Object> unchanged(Long id) {
+   return Map.of("approvalId", id, "status", db.one("select status from approval_orders where id=?", id).get("status"),
+       "alreadyDecided", true);
  }
 }

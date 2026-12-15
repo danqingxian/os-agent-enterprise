@@ -81,6 +81,7 @@ public class AgentService {
 
   /** 创建会话 — 标题可选，后续由首条消息自动提取 */
   public Map<String,Object> createSession(CreateSessionRequest r){
+    executor.requireManagedNode(r.nodeId());
     Long uid = SecurityUtil.userId();
     long id = db.insert("insert into agent_sessions(user_id,node_id,title,model_name,status) values(?,?,?,?,?)",
         uid, r.nodeId(), r.title()==null?"新会话":r.title(), r.modelName()==null?"qwen-plus":r.modelName(), "OPEN");
@@ -118,6 +119,7 @@ public class AgentService {
     Long uid = SecurityUtil.userId();
     // 用户隔离：验证会话归属
     Map<String,Object> s = db.one("select * from agent_sessions where id=? and user_id=?", r.sessionId(), uid);
+    executor.requireManagedNode(((Number) s.get("node_id")).longValue());
 
     // 持久化用户消息
     db.insert("insert into agent_messages(session_id,role,content) values(?,?,?)", r.sessionId(), "USER", r.content());
@@ -220,7 +222,10 @@ public class AgentService {
     return msgs;
   }
 
-  public SseEmitter events(Long runId){ return sse.subscribe(runId); }
+  public SseEmitter events(Long runId) {
+    run(runId); // 校验当前用户对任务的归属后再注册订阅
+    return sse.subscribe(runId);
+  }
 
   /** 用户隔离：取消运行 */
   public void cancel(Long id){
@@ -228,6 +233,13 @@ public class AgentService {
     // 验证归属
     db.one("select id from agent_runs where id=? and user_id=?", id, uid);
     status(id, RunStatus.CANCELLED);
+    for (var order : db.list("select id from approval_orders where run_id=? and status='PENDING'", id)) {
+      Long approvalId = ((Number) order.get("id")).longValue();
+      if (db.update("update approval_orders set status='CANCELLED', decided_at=current_timestamp "
+          + "where id=? and status='PENDING'", approvalId) == 1) {
+        resolveApproval(approvalId, false, null);
+      }
+    }
     // 中断正在运行的线程
     var future = runFutures.remove(id);
     if (future != null && !future.isDone()) {
@@ -241,6 +253,7 @@ public class AgentService {
   public Long retry(Long id){
     Long uid = SecurityUtil.userId();
     Map<String,Object> r = db.one("select * from agent_runs where id=? and user_id=?", id, uid);
+    executor.requireManagedNode(((Number) r.get("node_id")).longValue());
     String mode = String.valueOf(r.getOrDefault("mode", "smart")); // 兼容无 mode 的历史 run（原逻辑固定走智能模式）
     long n = db.insert("insert into agent_runs(session_id,user_id,node_id,raw_input,mode,status,trace_id) values(?,?,?,?,?,?,?)",
         r.get("session_id"), uid, r.get("node_id"), r.get("raw_input"), mode, RunStatus.CREATED.name(), Trace.traceId());
@@ -299,6 +312,7 @@ public class AgentService {
   public Map<String,Object> sendSmart(SendMessageRequest r){
     Long uid = SecurityUtil.userId();
     Map<String,Object> s = db.one("select * from agent_sessions where id=? and user_id=?", r.sessionId(), uid);
+    executor.requireManagedNode(((Number) s.get("node_id")).longValue());
 
     db.insert("insert into agent_messages(session_id,role,content) values(?,?,?)", r.sessionId(), "USER", r.content());
 
@@ -330,6 +344,7 @@ public class AgentService {
   public Map<String,Object> sendMultiAgent(SendMessageRequest r){
     Long uid = SecurityUtil.userId();
     Map<String,Object> s = db.one("select * from agent_sessions where id=? and user_id=?", r.sessionId(), uid);
+    executor.requireManagedNode(((Number) s.get("node_id")).longValue());
     db.insert("insert into agent_messages(session_id,role,content) values(?,?,?)", r.sessionId(), "USER", r.content());
     if("新会话".equals(s.get("title")) || s.get("title") == null){
       String title = memory.extractTitle(r.content());
@@ -356,16 +371,19 @@ public class AgentService {
 
   /** 用户提交多智能体澄清表单，唤醒挂起的子任务 */
   public void resolveClarify(Long runId, Map<String, String> answers) {
+    run(runId);
     multiAgent.resolveClarify(runId, answers);
   }
 
   /** 审批结果唤醒挂起的智能/多智能体子任务。返回 true 表示有挂起审批被唤醒（由 ApprovalService 调用） */
-  public boolean resolveApproval(Long runId, boolean approved, String token) {
-    return reactExecutor.resolveApproval(runId, approved, token);
+  public boolean resolveApproval(Long approvalId, boolean approved, String token) {
+    return reactExecutor.resolveApproval(approvalId, approved, token);
   }
 
   /** 工具白名单确认结果唤醒挂起执行。返回 true 表示有挂起确认被唤醒（由 AgentController 调用） */
   public boolean resolveWhitelist(Long runId, boolean allow) {
+    run(runId);
+    if (allow && !SecurityUtil.hasPerm("tool:manage")) throw new SecurityException("当前账号无权调整工具白名单");
     if (reactExecutor.resolveWhitelist(runId, allow)) return true;
     CompletableFuture<Boolean> f = whitelistWaiters.get(runId);
     if (f != null) { f.complete(allow); return true; }
@@ -493,7 +511,7 @@ public class AgentService {
       safeSleep(200);
       
       status(runId, RunStatus.SAFETY_CHECKING);
-      sse.emit(runId, "evidence", Map.of("runId",runId,"step","SAFETY_CHECKING","type","safety","summary","安全检查通过，开始执行"));
+      sse.emit(runId, "evidence", Map.of("runId",runId,"step","SAFETY_CHECKING","type","safety","summary","准备执行，将逐项检查工具权限和风险"));
       safeSleep(200);
       
       status(runId, RunStatus.EXECUTING);
@@ -873,6 +891,7 @@ public class AgentService {
 
   @SuppressWarnings("unchecked")
   public void executeAfterApproval(Long runId,String token,Long approvalId){
+    if (isRunCancelled(runId)) return;
     status(runId,RunStatus.EXECUTING);
     Map<String,Object> run = runInternal(runId);
     Long sessionId = ((Number)run.get("session_id")).longValue();
@@ -974,7 +993,7 @@ public class AgentService {
     llmAnalyze(runId, rawInput, allEvidence, false, null, List.of(), "CHANGE");
   }
 
-  private void invalidateApproval(Long approvalId, Long runId, Long sessionId, String reason) {
+  void invalidateApproval(Long approvalId, Long runId, Long sessionId, String reason) {
     log.warn("runId={} approvalId={} 审批快照失效: {}", runId, approvalId, reason);
     db.update("update approval_orders set status='CANCELLED',comment=concat(coalesce(comment,''),?) where id=? and status='APPROVED'",
         "\n[系统取消] " + reason, approvalId);
@@ -1004,7 +1023,8 @@ public class AgentService {
 
   private void status(Long id,RunStatus st){
     boolean terminal=isTerminal(st);
-    db.update("update agent_runs set status=?,updated_at=current_timestamp where id=?",st.name(),id);
+    if (db.update("update agent_runs set status=?,updated_at=current_timestamp where id=? and status<>'CANCELLED'",
+        st.name(), id) == 0 && isRunCancelled(id)) return;
     db.update("update task_steps set status=? where run_id=? and status='RUNNING'",terminal?st.name():"SUCCESS",id);
     db.insert("insert into task_steps(run_id,step_key,agent_name,status,summary) values(?,?,?,?,?)",
         id,st.name(),st.name(),terminal?st.name():"RUNNING",phaseLabel(st));
@@ -1155,7 +1175,8 @@ public class AgentService {
     finalAnswer(runId, sessionId, st, ans, List.of());
   }
   private void finalAnswer(Long runId, Long sessionId, RunStatus st, String ans, List<Map<String,Object>> citations){
-    db.update("update agent_runs set status=?,final_answer=?,updated_at=current_timestamp where id=?",st.name(),ans,runId);
+    if (db.update("update agent_runs set status=?,final_answer=?,updated_at=current_timestamp "
+        + "where id=? and status<>'CANCELLED'",st.name(),ans,runId) == 0 && isRunCancelled(runId)) return;
     db.update("update task_steps set status=? where run_id=? and status='RUNNING'",st.name(),runId);
     if(db.list("select id from task_steps where run_id=? and step_key=? order by id desc limit 1",runId,st.name()).isEmpty()){
       db.insert("insert into task_steps(run_id,step_key,agent_name,status,summary) values(?,?,?,?,?)",
@@ -1278,34 +1299,20 @@ public class AgentService {
 
     log.info("runId={} 开始LLM流式分析(CoT)", runId);
     final Long sid = sessionId;
-    StringBuilder full = new StringBuilder();
     llm.chatStream(systemPrompt, userPrompt)
-        .doOnNext(chunk -> { sse.emit(runId, "chunk", Map.of("runId", runId, "text", chunk)); full.append(chunk); })
-        .doOnComplete(() -> {
-          String answer = full.toString();
-          log.info("runId={} LLM CoT分析完成，共{}字符", runId, answer.length());
-          if (answer.isBlank()) {
-            log.warn("runId={} LLM流式返回空，异步回退同步调用", runId);
-            reactor.core.publisher.Mono.fromCallable(() -> llm.chat(systemPrompt, userPrompt))
-                .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic())
-                .subscribe(fallback -> {
-                  sse.emit(runId, "chunk", Map.of("runId", runId, "text", fallback));
-                  reflectAndFinalize(runId, sid, fallback, userInput, evidence, systemPrompt, userPrompt, citations, intentType);
-                });
-          } else {
-            reflectAndFinalize(runId, sid, answer, userInput, evidence, systemPrompt, userPrompt, citations, intentType);
-          }
-        })
-        .doOnError(err -> {
-          log.error("runId={} LLM流式异常，异步回退: {}", runId, err.getMessage());
-          reactor.core.publisher.Mono.fromCallable(() -> llm.chat(systemPrompt, userPrompt))
-              .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic())
-              .subscribe(fallback -> {
-                sse.emit(runId, "chunk", Map.of("runId", runId, "text", fallback));
-                reflectAndFinalize(runId, sid, fallback, userInput, evidence, systemPrompt, userPrompt, citations, intentType);
-              });
-        })
-        .subscribe();
+        .doOnNext(chunk -> sse.emit(runId, "chunk", Map.of("runId", runId, "text", chunk)))
+        .collect(StringBuilder::new, StringBuilder::append)
+        .map(StringBuilder::toString)
+        .publishOn(reactor.core.scheduler.Schedulers.boundedElastic())
+        .subscribe(answer -> {
+          if (isRunCancelled(runId)) return;
+          reflectAndFinalize(runId, sid, answer, userInput, evidence, systemPrompt, userPrompt, citations, intentType);
+        }, err -> {
+          if (isRunCancelled(runId)) return;
+          log.warn("runId={} 未获得完整模型诊断", runId);
+          finalAnswer(runId, sid, RunStatus.FAILED,
+              "未获得完整模型诊断，请检查模型配置或服务状态。已完成的工具调用请查阅任务证据。", citations);
+        });
   }
 
   /** Reflection：让LLM自检分析结果，如发现遗漏则补充 */

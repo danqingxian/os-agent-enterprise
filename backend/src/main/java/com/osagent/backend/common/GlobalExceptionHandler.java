@@ -34,9 +34,9 @@ public class GlobalExceptionHandler {
             .body(ApiResponse.fail(String.valueOf(e.getStatusCode().value()), reason));
     }
 
-    @ExceptionHandler(SecurityException.class)
+    @ExceptionHandler({SecurityException.class, org.springframework.security.access.AccessDeniedException.class})
     @ResponseStatus(HttpStatus.FORBIDDEN)
-    public ApiResponse<Void> forbidden(SecurityException e) {
+    public ApiResponse<Void> forbidden(RuntimeException e) {
         log.warn("安全异常: {}", e.getMessage());
         return ApiResponse.fail("403", e.getMessage());
     }

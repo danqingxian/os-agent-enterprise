@@ -1,5 +1,5 @@
 <template>
-  <div class="layout" :class="{ 'sidebar-collapsed': collapsed }">
+  <div class="layout" :class="{ 'sidebar-collapsed': collapsed, 'runtime-layout': route.path === '/runtime' }">
     <aside class="sidebar" :class="{ collapsed }">
       <div class="brand">
         <img src="../assets/logo.png" class="brand-logo" alt="AegisOS" />
@@ -15,6 +15,7 @@
           class="nav-item"
           :to="item.path"
           :title="item.label"
+          :aria-label="item.label"
         >
           <el-icon><component :is="item.icon" /></el-icon>
           <span class="nav-label">{{ item.label }}</span>
@@ -198,7 +199,7 @@ import { api } from '../api';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { avatarText, avatarGradient } from '../utils/avatar';
 import {
-  Expand, Fold, ChatDotRound, Grid, Tickets,
+  Expand, Fold, ChatDotRound, Grid, Tickets, DataAnalysis,
   DocumentChecked, Notebook, Collection, Switch, Lock, Setting, Camera,
 } from '@element-plus/icons-vue';
 
@@ -261,6 +262,7 @@ async function loadNotifications() {
 
 // 使用说明（问号）
 const helpItems = [
+  { p: '/runtime', n: '智能巡检 V2', d: '插件、工作流、证据和巡检审批' },
   { p: '/chat', n: '对话工作台', d: '多智能体协作、任务下发' },
   { p: '/dashboard', n: '节点总览', d: '集群状态与拓扑' },
   { p: '/runs', n: '任务与会话', d: '执行记录追踪' },
@@ -326,6 +328,7 @@ const navItems = computed<NavItem[]>(() => {
   const perms: string[] = (auth.user?.permissions as string[]) || [];
   const has = (p: string) => perms.includes(p);
   const items: NavItem[] = [
+    { path: '/runtime', label: '智能巡检 V2', icon: DataAnalysis },
     { path: '/chat', label: '对话工作台', icon: ChatDotRound, perm: 'chat:view' },
     { path: '/dashboard', label: '节点总览', icon: Grid, perm: 'dashboard:view' },
     { path: '/runs', label: '任务与会话', icon: Tickets, perm: 'chat:view' },
@@ -466,6 +469,7 @@ async function saveProfile() {
 }
 
 const titleMap: Record<string, string> = {
+  '/runtime': '智能巡检 V2',
   '/chat': '对话工作台', '/dashboard': '节点总览', '/runs': '任务与会话', '/approvals': '审批中心',
   '/audit': '审计日志', '/knowledge': '知识库管理', '/tools': '工具与策略', '/policies': '安全策略管理',
   '/settings': '系统管理', '/users': '系统管理 › 用户与角色'
@@ -518,6 +522,25 @@ onBeforeUnmount(() => {
 </script>
 <style scoped>
 /* ===== transitions ===== */
+.sidebar .nav {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+@media (max-width: 900px) {
+  .runtime-layout .sidebar { width: 56px; }
+  .runtime-layout .sidebar .brand { padding: 0; justify-content: center; }
+  .runtime-layout .sidebar .brand-logo { width: 30px; height: 30px; }
+  .runtime-layout .sidebar :is(.brand-text,.collapse-btn,.nav-label,.badge,.sidebar-user) { display: none; }
+  .runtime-layout .sidebar .nav { padding: 8px 5px; }
+  .runtime-layout .sidebar .nav-item { justify-content: center; height: 42px; padding: 0; }
+  .runtime-layout .topbar { padding: 0 12px; }
+  .runtime-layout .top-actions { gap: 12px; }
+}
+@media (max-width: 640px) {
+  .runtime-layout .crumb { font-size: 15px; }
+  .runtime-layout .crumb .el-icon, .runtime-layout .top-actions > span, .runtime-layout .top-actions .conn-chip { display: none; }
+}
 .sidebar {
   transition: width 0.28s cubic-bezier(0.4, 0, 0.2, 1);
   flex-shrink: 0;

@@ -202,7 +202,7 @@ async function handleLogin() {
     await auth.login(form.username, form.password)
     if (form.remember) localStorage.setItem('remembered_user', form.username)
     else localStorage.removeItem('remembered_user')
-    router.push('/chat')
+    router.push(router.currentRoute.value.query.from === 'runtime' ? '/runtime' : '/chat')
   } catch (e: any) {
     const msg = e?.response?.data?.message || e?.message || ''
     if (msg.includes('401') || msg.includes('凭证') || msg.includes('密码') || msg.includes('password')) {
