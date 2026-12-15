@@ -12,6 +12,10 @@ const props = defineProps<{
     value: number;
     color: string;
   }>;
+  /** 可选：环形中心主文字（如总数） */
+  centerText?: string;
+  /** 可选：环形中心副文字（如“总数”） */
+  centerSub?: string;
 }>();
 
 const chartRef = ref<HTMLElement>();
@@ -24,7 +28,7 @@ function initChart() {
 }
 
 function updateChart() {
-  if (!chart) return;
+  if (!chart || chart.isDisposed?.()) return;
   
   const total = props.data.reduce((sum, d) => sum + d.value, 0);
   
@@ -32,10 +36,31 @@ function updateChart() {
     tooltip: {
       trigger: 'item',
       backgroundColor: 'rgba(255, 255, 255, 0.95)',
-      borderColor: '#e5e7eb',
-      textStyle: { color: '#374151' },
+      borderColor: '#e7edf6',
+      textStyle: { color: '#294861' },
       formatter: '{b}: {c} ({d}%)'
     },
+    // 中心文字：仅当传入 centerText 时显示
+    ...(props.centerText !== undefined && props.centerText !== ''
+      ? {
+          title: {
+            text: props.centerText,
+            subtext: props.centerSub || '',
+            left: 'center',
+            top: 'center',
+            textStyle: {
+              fontSize: 20,
+              fontWeight: 700,
+              color: '#102a43',
+              fontFamily: 'inherit'
+            },
+            subtextStyle: {
+              fontSize: 12,
+              color: '#627d92'
+            }
+          }
+        }
+      : {}),
     series: [
       {
         type: 'pie',
@@ -70,5 +95,6 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('resize', handleResize);
   chart?.dispose();
+  chart = null;
 });
 </script>

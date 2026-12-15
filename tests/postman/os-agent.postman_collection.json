@@ -1,1 +1,417 @@
-{"info":{"name":"OS Agent Enterprise","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},"item":[{"name":"Login","request":{"method":"POST","header":[{"key":"Content-Type","value":"application/json"}],"url":"http://localhost:8080/api/v1/auth/login","body":{"mode":"raw","raw":"{\"username\":\"admin\",\"password\":\"{{aegisPassword}}\"}"}}}]}
+{
+  "info": {
+    "name": "AegisOS · 本地接口检查",
+    "description": "选择一个本地环境，填写 aegisUsername 和 aegisPassword 后按顺序运行。首次使用 admin 和部署时设置的密码。登录后，aegisToken 保存在当前环境中，切勿共享环境值。默认地址指向本机。集合只检查登录、查询、策略预检和 MCP 工具发现，不调用系统工具。",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:19090/api/v1",
+      "type": "string"
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{aegisToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "01 · 后端健康状态",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/actuator/health",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "actuator",
+            "health"
+          ]
+        },
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"服务状态正常\", function () {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.json().status).to.equal(\"UP\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 · 登录并保存令牌",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/auth/login",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "auth",
+            "login"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{{aegisLoginBody}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "auth": {
+          "type": "noauth"
+        },
+        "description": "从本地环境读取用户名及密码，用 JSON 序列化以保留密码内的引号等特殊字符。"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.environment.unset(\"aegisToken\");",
+              "const username = pm.environment.get(\"aegisUsername\");",
+              "const password = pm.environment.get(\"aegisPassword\");",
+              "if (!username || !password) {",
+              "  throw new Error(\"请在当前本地环境设置 aegisUsername 和 aegisPassword\");",
+              "}",
+              "pm.variables.set(\"aegisLoginBody\", JSON.stringify({ username, password }));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"登录成功并取得 JWT\", function () {",
+              "  pm.response.to.have.status(200);",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.code).to.equal(\"0\");",
+              "  pm.expect(body.data.token).to.be.a(\"string\").and.not.empty;",
+              "  pm.environment.set(\"aegisToken\", body.data.token);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 · 当前用户",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/users/me",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "users",
+            "me"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"当前用户与登录账号一致\", function () {",
+              "  pm.response.to.have.status(200);",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.code).to.equal(\"0\");",
+              "  pm.expect(body.data.username).to.equal(pm.environment.get(\"aegisUsername\"));",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 · 节点列表",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/nodes",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "nodes"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"返回节点列表\", function () {",
+              "  pm.response.to.have.status(200);",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.code).to.equal(\"0\");",
+              "  pm.expect(body.data).to.be.an(\"array\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 · 已启用工具",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/tools?enabled=true",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "tools"
+          ],
+          "query": [
+            {
+              "key": "enabled",
+              "value": "true"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"返回工具列表\", function () {",
+              "  pm.response.to.have.status(200);",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.code).to.equal(\"0\");",
+              "  pm.expect(body.data).to.be.an(\"array\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 · 磁盘工具预检",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/tools/dry-run",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "tools",
+            "dry-run"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"toolName\": \"os.disk.usage\",\n  \"args\": {}\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "description": "仅校验工具策略。需要已启用 os.disk.usage，策略判定会写入安全决策表。"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"返回工具策略判定\", function () {",
+              "  pm.response.to.have.status(200);",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.code).to.equal(\"0\");",
+              "  pm.expect(body.data.decision).to.be.oneOf([\"ALLOW\", \"BLOCK\", \"APPROVAL_REQUIRED\"]);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 · MCP 初始化",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/mcp",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "mcp"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"initialize\",\n  \"params\": {\n    \"protocolVersion\": \"2025-06-18\",\n    \"capabilities\": {},\n    \"clientInfo\": {\n      \"name\": \"aegisos-postman\",\n      \"version\": \"1.0.0\"\n    }\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"MCP 支持工具发现\", function () {",
+              "  pm.response.to.have.status(200);",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.jsonrpc).to.equal(\"2.0\");",
+              "  pm.expect(body).not.to.have.property(\"error\");",
+              "  pm.expect(body.id).to.equal(1);",
+              "  pm.expect(body.result.capabilities).to.have.property(\"tools\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 · MCP 初始化完成通知",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/mcp",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "mcp"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"method\": \"notifications/initialized\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"通知已接收\", function () {",
+              "  pm.response.to.have.status(202);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "09 · MCP 工具发现",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/mcp",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "mcp"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 2,\n  \"method\": \"tools/list\",\n  \"params\": {}\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"返回 MCP 工具列表\", function () {",
+              "  pm.response.to.have.status(200);",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.jsonrpc).to.equal(\"2.0\");",
+              "  pm.expect(body).not.to.have.property(\"error\");",
+              "  pm.expect(body.id).to.equal(2);",
+              "  pm.expect(body.result.tools).to.be.an(\"array\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

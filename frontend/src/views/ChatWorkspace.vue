@@ -1,16 +1,23 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<template>
-  <div class="cw-root">
+﻿<template>
+  <div class="cw-root" :class="{ 'sess-collapsed': sessCollapsed }">
     <!-- ====== 左侧会话列表 ====== -->
-    <aside class="cw-sidebar">
+    <aside class="cw-sidebar" v-loading="sidebarLoading" element-loading-text="加载会话列表..." element-loading-background="rgba(255,255,255,0.8)">
       <div class="sidebar-head">
         <div class="brand">
-          <el-icon class="brand-icon" size="26"><Cpu /></el-icon>
-          <span class="brand-text">AegisOS</span>
+          <img :src="sessionListImg" class="brand-icon" alt="会话列表" />
+          <span class="brand-text">会话列表</span>
         </div>
         <button class="btn-new-session" @click="createSession">
           <el-icon><Plus /></el-icon>
           新对话
         </button>
+        <div
+          class="sess-collapse-btn"
+          :title="sessCollapsed ? '展开会话列表' : '折叠会话列表'"
+          @click="sessCollapsed = !sessCollapsed"
+        >
+          <el-icon size="15"><component :is="sessCollapsed ? Expand : Fold" /></el-icon>
+        </div>
       </div>
 
       <div class="sidebar-search">
@@ -80,7 +87,7 @@
     </aside>
 
     <!-- ====== 中间对话主区 ====== -->
-    <section class="cw-main">
+    <section class="cw-main" v-loading="mainLoading" element-loading-text="加载对话区域..." element-loading-background="rgba(255,255,255,0.8)">
       <!-- 顶部栏 -->
       <header class="main-header">
         <div class="mh-left">
@@ -97,10 +104,10 @@
           </div>
         </div>
         <div class="mh-right">
-          <template v-if="activeRunId && isRunning">
-            <button class="btn-action danger" @click="cancelRun">
+          <template v-if="(activeRunId && isRunning) || loading">
+            <button class="btn-action danger" title="停止生成并切断连接" @click="pauseRun">
               <el-icon><VideoPause /></el-icon>
-              取消
+              暂停
             </button>
           </template>
           <template v-if="activeRunId && isFailed">
@@ -157,7 +164,8 @@
             >
               <div class="msg-avatar">
                 <template v-if="m.role === 'USER'">
-                  <el-icon><User /></el-icon>
+                  <img v-if="myAvatarUrl" :src="myAvatarUrl" class="msg-avatar-img" alt="" />
+                  <el-icon v-else><User /></el-icon>
                 </template>
                 <template v-else>
                   <el-icon><Cpu /></el-icon>
@@ -182,44 +190,112 @@
                     <span style="font-size: 12px; font-weight: 600"
                       >思考过程</span
                     >
-                    <span style="font-size: 11px; color: #9ca3af"
+                    <span style="font-size: 11px; color: #8398aa"
                       >{{ m.thinking?.steps?.length || 0 }} 步<span v-if="m.thinking?.elapsedTime"> / {{ m.thinking.elapsedTime }}s</span></span
                     >
                     <el-icon class="think-chevron" :class="{ open: !m._thinkCollapsed }" size="14"><ArrowDown /></el-icon>
                   </div>
                   <div class="think-steps" v-show="!m._thinkCollapsed">
+                    <template v-for="(s, si) in m.thinking?.steps || []" :key="si">
+                      <div :class="['ts-row', s.status]">
+                        <el-icon class="ts-dot-green" size="12"><Check /></el-icon>
+                        <span class="ts-label">{{ s.label }}</span>
+                      </div>
+                      <div
+                        v-for="(c, ci) in cardsForStep(m.thinking?.cards, s.key)"
+                        :key="'c' + si + '-' + ci"
+                        class="ev-card"
+                      >
+                        <span class="ev-badge">{{ cardBadge(c.type) }}</span>
+                        <span class="ev-text">{{ c.summary }}</span>
+                      </div>
+                    </template>
+                    <!-- 无对应步骤的兜底卡片（如安全阻断、普通模式证据等） -->
                     <div
-                      v-for="(s, si) in m.thinking?.steps || []"
-                      :key="si"
-                      :class="['ts-row', s.status]"
-                    >
-                      <el-icon class="ts-dot-green" size="12"><Check /></el-icon>
-                      <span class="ts-label">{{ s.label }}</span>
-                    </div>
-                    <div
-                      v-for="(c, ci) in m.thinking?.cards || []"
-                      :key="ci"
+                      v-for="(c, ci) in orphanCards(m.thinking)"
+                      :key="'u' + ci"
                       class="ev-card"
                     >
-                      <span class="ev-badge">{{
-                        c.type === "tool_exec"
-                          ? "执行"
-                          : c.type === "tot"
-                            ? "🧠ToT"
-                            : c.type === "safety"
-                              ? "审查"
-                              : "信息"
-                      }}</span>
+                      <span class="ev-badge">{{ cardBadge(c.type) }}</span>
                       <span class="ev-text">{{ c.summary }}</span>
+                    </div>
+                  </div>
+                </div>
+                <!-- 多智能体并行树（消息内嵌，完成后保留在报告上方） -->
+                <div v-if="m.subTasks?.length" class="parallel-progress msg-subtasks">
+                  <div class="pp-root">
+                    <div class="pp-root-badge">
+                      <img :src="agentSectionImg" class="pp-root-robot pp-root-agent" alt="subagent" />
+                      <span class="pp-root-sub">multi-agent</span>
+                    </div>
+                    <span class="pp-root-label">多智能体协作</span>
+                    <span class="pp-root-desc">{{ m.subTasks.length }} 个并行分支</span>
+                    <span class="pp-count">{{ m.subTasks.filter(t => t.status === 'completed').length }}/{{ m.subTasks.length }} 完成</span>
+                  </div>
+                  <div class="pp-branches">
+                    <div
+                      v-for="(task, ti) in m.subTasks"
+                      :key="task.taskId"
+                      :class="['pp-branch', task.status]"
+                    >
+                      <div class="pp-branch-gutter">
+                        <span
+                          v-if="ti < m.subTasks.length - 1"
+                          :class="['pp-branch-rail', `rail-${task.status}`]"
+                        ></span>
+                        <span :class="['pp-branch-elbow', `elbow-${task.status}`]"></span>
+                      </div>
+                      <div class="pp-branch-node">
+                        <div class="pp-task-header" @click="task.collapsed = !task.collapsed">
+                          <div class="pp-task-badge">
+                          <img :src="robotImg" class="pp-task-robot" alt="subagent" />
+                          <span class="pp-task-sub">subagent</span>
+                        </div>
+                          <span class="pp-task-label">{{ task.label }}</span>
+                          <span v-if="(task.thinkingSteps || []).length" class="pp-step-count">
+                            {{ task.thinkingSteps.length }} 步
+                          </span>
+                          <span :class="['pp-task-status', task.status]">
+                            <span v-if="task.status === 'running'" class="status-spinner-sm"></span>
+                            <el-icon v-else-if="task.status === 'completed'" class="status-check" size="13"><Check /></el-icon>
+                            <el-icon v-else-if="task.status === 'failed'" class="status-error" size="13"><CircleClose /></el-icon>
+                            <el-icon v-else class="status-pending" size="13"><Loading /></el-icon>
+                          </span>
+                          <el-icon class="pp-chevron" :class="{ open: !task.collapsed }"><ArrowDown /></el-icon>
+                        </div>
+                        <div class="pp-task-bar">
+                          <div
+                            class="pp-task-progress"
+                            :style="{ width: getProgressWidth(task) }"
+                          ></div>
+                        </div>
+                        <div v-show="!task.collapsed" class="pp-task-detail">
+                          <div v-for="s in task.thinkingSteps || []" :key="s.key">
+                            <div :class="['ts-row', s.status]">
+                              <div class="ts-indicator">
+                                <el-icon v-if="s.status === 'done'" size="12"><Check /></el-icon>
+                                <el-icon v-else-if="s.status === 'failed'" size="14"><Close /></el-icon>
+                                <span v-else class="ts-dot-pending"></span>
+                              </div>
+                              <span class="ts-label">{{ s.label }}</span>
+                            </div>
+                          </div>
+                          <div v-if="task.result" class="pp-task-result markdown-body" v-html="renderMd(task.result)"></div>
+                          <div v-if="task.duration" class="pp-task-time">耗时 {{ task.duration }}ms</div>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>
                 <div class="msg-bubble">
                   <div class="msg-text markdown-body" v-html="renderMdWithCitations(m.content, m.citations)" @click="handleCitationClick($event, m.citations)"></div>
                 </div>
+                <div v-if="m.status === 'error'" class="msg-error" style="margin-top:6px;display:inline-flex;align-items:center;gap:4px;color:#f45050;font-size:12px">
+                  <el-icon><CircleClose /></el-icon><span>消息发送失败，请检查后端服务后重试</span>
+                </div>
                 <!-- 引用标识 -->
                 <div v-if="m.citations?.length" class="citation-foot">
-                  <span class="cit-label">📚 引用 {{ m.citations.length }} 个知识库切片：</span>
+                  <span class="cit-label">引用 {{ m.citations.length }} 个知识库切片：</span>
                   <span
                     v-for="c in m.citations"
                     :key="c.index"
@@ -228,11 +304,29 @@
                   >[{{ c.index }}] {{ c.docTitle }}</span>
                 </div>
                 <span class="msg-time">{{ typeof m.time === 'string' && m.time.includes('T') ? formatLocalTime(m.time) : m.time }}</span>
+                <!-- AI 回复操作条 -->
+                <div v-if="m.role !== 'USER'" class="msg-actions">
+                  <button class="msg-act" title="复制回复内容" @click="copyMessage(m)">
+                    <el-icon size="13"><CopyDocument /></el-icon><span>复制</span>
+                  </button>
+                  <button class="msg-act" title="下载为 Markdown 文件" @click="downloadMessageMd(m)">
+                    <el-icon size="13"><Download /></el-icon><span>Markdown</span>
+                  </button>
+                  <button
+                    v-if="isLastAiMessage(m, i)"
+                    class="msg-act"
+                    title="重新生成该回复"
+                    :disabled="loading"
+                    @click="retryRun"
+                  >
+                    <el-icon size="13"><RefreshLeft /></el-icon><span>重新生成</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
 
-          <!-- 多智能体并行执行面板 -->
+          <!-- 多智能体并行执行面板（目录树式并行分支，可折叠 ReAct 细节，仅执行中显示） -->
           <div
             v-if="loading && isMultiAgent && subTaskProgress.length > 0"
             class="msg-row msg-agent"
@@ -241,44 +335,122 @@
               <el-icon><Cpu /></el-icon>
             </div>
             <div class="msg-body">
-              <div class="msg-sender">🧠 多智能体协作</div>
+              <div class="msg-sender">多智能体协作</div>
               <div class="parallel-progress">
-                <div class="pp-header">
-                  <span class="pp-title">并行执行中</span>
-                  <span class="pp-count">{{ completedSubTasks }}/{{ subTaskProgress.length }} 完成</span>
-                </div>
-                <div class="pp-tasks">
-                  <div
-                    v-for="task in subTaskProgress"
-                    :key="task.taskId"
-                    :class="['pp-task', task.status]"
-                  >
-                    <div class="pp-task-header">
-                      <span class="pp-task-icon">{{ getAgentIcon(task.agentType) }}</span>
-                      <span class="pp-task-label">{{ task.label }}</span>
-                      <span :class="['pp-task-status', task.status]">
-                        <span v-if="task.status === 'running'" class="status-spinner-sm"></span>
-                        <span v-else-if="task.status === 'completed'" class="status-check">✓</span>
-                        <span v-else-if="task.status === 'failed'" class="status-error">✗</span>
-                        <span v-else class="status-pending">○</span>
-                      </span>
-                    </div>
-                    <div class="pp-task-bar">
-                      <div
-                        class="pp-task-progress"
-                        :style="{ width: getProgressWidth(task) }"
-                      ></div>
-                    </div>
-                    <div v-if="task.duration" class="pp-task-time">{{ task.duration }}ms</div>
+                <!-- 根节点：主任务 -->
+                <div class="pp-root">
+                  <div class="pp-root-badge">
+                    <img :src="agentSectionImg" class="pp-root-robot pp-root-agent" alt="subagent" />
+                    <span class="pp-root-sub">subagent</span>
                   </div>
+                  <span class="pp-title-pulse"></span>
+                  <span class="pp-root-label">主任务分解</span>
+                  <span class="pp-root-desc">并行执行 {{ subTaskProgress.length }} 个分支</span>
+                  <button class="pp-collapse-all" @click="toggleAllCollapsed">
+                    {{ allCollapsed ? '全部展开' : '全部折叠' }}
+                  </button>
+                  <span class="pp-count">{{ completedSubTasks }}/{{ subTaskProgress.length }} 完成</span>
+                  <span v-if="synthesizing" class="pp-synthesizing">
+                    <span class="status-spinner-sm"></span>正在汇总各分支结果...
+                  </span>
+                </div>
+                <!-- 并行分支：目录树结构（主干 → 分叉 → 各智能体） -->
+                <div class="pp-branches">
+                  <div
+                    v-for="(task, ti) in subTaskProgress"
+                    :key="task.taskId"
+                    :class="['pp-branch', task.status]"
+                  >
+                    <div class="pp-branch-gutter">
+                      <span
+                        v-if="ti < subTaskProgress.length - 1"
+                        :class="['pp-branch-rail', `rail-${task.status}`]"
+                      ></span>
+                      <span :class="['pp-branch-elbow', `elbow-${task.status}`]"></span>
+                    </div>
+                    <div class="pp-branch-node">
+                      <!-- 分支头：点击折叠/展开 -->
+                      <div class="pp-task-header" @click="task.collapsed = !task.collapsed">
+                        <div class="pp-task-badge">
+                          <img :src="robotImg" class="pp-task-robot" alt="subagent" />
+                          <span class="pp-task-sub">subagent</span>
+                        </div>
+                        <span class="pp-task-label">{{ task.label }}</span>
+                        <span v-if="(task.thinkingSteps || []).length" class="pp-step-count">
+                          {{ task.thinkingSteps.length }} 步
+                        </span>
+                        <span :class="['pp-task-status', task.status]">
+                          <span v-if="task.status === 'running'" class="status-spinner-sm"></span>
+                          <el-icon v-else-if="task.status === 'completed'" class="status-check" size="13"><Check /></el-icon>
+                          <el-icon v-else-if="task.status === 'failed'" class="status-error" size="13"><CircleClose /></el-icon>
+                          <el-icon v-else class="status-pending" size="13"><Loading /></el-icon>
+                        </span>
+                        <el-icon class="pp-chevron" :class="{ open: !task.collapsed }"><ArrowDown /></el-icon>
+                      </div>
+                      <div class="pp-task-bar">
+                        <div
+                          class="pp-task-progress"
+                          :class="{ 'pp-task-progress-indeterminate': task.status === 'running' }"
+                          :style="task.status === 'running' ? {} : { width: getProgressWidth(task) }"
+                        ></div>
+                      </div>
+                      <!-- 折叠区：该分支的 ReAct 推理细节（与智能模式一致的步骤 + 证据） -->
+                      <div v-show="!task.collapsed" class="pp-task-detail">
+                        <div v-for="s in task.thinkingSteps || []" :key="s.key">
+                          <div :class="['ts-row', s.status]">
+                            <div class="ts-indicator">
+                              <span v-if="s.status === 'active'" class="ts-spinner-sm"></span>
+                              <el-icon v-else-if="s.status === 'done'" size="12"><Check /></el-icon>
+                              <el-icon v-else-if="s.status === 'failed'" size="14"><Close /></el-icon>
+                              <span v-else class="ts-dot-pending"></span>
+                            </div>
+                            <span class="ts-label">{{ s.label }}</span>
+                          </div>
+                          <div
+                            v-for="ev in (task.evidenceCards || []).filter(c => c.step === s.key)"
+                            :key="ev.time"
+                            class="ev-card"
+                          >
+                            <span class="ev-badge">{{ subEvBadge(ev) }}</span>
+                            <span class="ev-text">{{ ev.summary }}</span>
+                          </div>
+                        </div>
+                        <div v-if="task.result" class="pp-task-result">{{ task.result }}</div>
+                        <div v-if="task.duration" class="pp-task-time">耗时 {{ task.duration }}ms</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="pp-footer">
+                  <span>协作模式：任务分解 → 并行执行 → 结果汇聚</span>
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- 实时思考链（运行中） -->
+          <!-- 多智能体等待阶段（任务分解中） -->
           <div
-            v-if="loading && (!isMultiAgent || thinkingSteps.length > 0)"
+            v-if="loading && isMultiAgent && subTaskProgress.length === 0"
+            class="msg-row msg-agent"
+          >
+            <div class="msg-avatar">
+              <el-icon><Cpu /></el-icon>
+            </div>
+            <div class="msg-body">
+              <div class="msg-sender">多智能体协作</div>
+              <div class="think-card">
+                <div class="think-head">
+                  <span class="think-spinner"></span>
+                  <span>任务分解中 — LLM 正在分析并拆分复杂任务...</span>
+                  <span class="think-timer">{{ elapsedTime }}s</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 实时思考链（运行中，非多智能体模式） -->
+          <div
+            v-if="loading && !isMultiAgent && thinkingSteps.length > 0"
             class="msg-row msg-agent"
           >
             <div class="msg-avatar">
@@ -296,7 +468,7 @@
                 >
                   <span v-if="loading" class="think-spinner"></span>
                   <el-icon v-else size="16"><CircleCheck /></el-icon>
-                  <span>{{ loading ? "智能体思考中" : "思考过程" }}</span>
+                  <span>{{ loading ? (agentMode === 'smart' ? 'ReAct 推理中' : '智能体思考中') : '思考过程' }}</span>
                   <span class="think-timer" v-if="loading && elapsedTime"
                     >{{ elapsedTime }}s</span
                   >
@@ -357,10 +529,10 @@
                                 ? "规划"
                                 : ev.type === "tool_exec"
                                   ? ev.summary?.includes("重规划")
-                                    ? "🔄重规划"
+                                    ? "重规划"
                                     : "执行"
                                   : ev.type === "tot"
-                                    ? "🧠ToT"
+                                    ? "ToT"
                                     : ev.type === "safety"
                                       ? "审查"
                                       : "信息"
@@ -376,7 +548,7 @@
 
           <!-- 审批交互卡片（对话内嵌，代替右侧面板） -->
           <div v-if="activeApproval" class="approval-inline-card">
-            <div class="aic-icon">⏳</div>
+            <el-icon class="aic-icon"><Clock /></el-icon>
             <div class="aic-body">
               <div class="aic-title">此操作需要审批</div>
               <div class="aic-plan">{{ activeApproval.title || '高危运维动作审批' }}</div>
@@ -384,6 +556,39 @@
               <div class="aic-actions">
                 <button class="aic-btn aic-approve" @click="handleApproval(true)">批准并执行</button>
                 <button class="aic-btn aic-reject" @click="handleApproval(false)">拒绝</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 多智能体澄清表单：一次收集所有需要确认的子任务 -->
+          <div v-if="clarifyPending" class="msg-row msg-agent">
+            <div class="msg-avatar">
+              <el-icon><Cpu /></el-icon>
+            </div>
+            <div class="msg-body">
+              <div class="msg-sender">需要补充信息</div>
+              <div class="clarify-card">
+                <div class="clarify-tip">
+                  有 {{ clarifyPending.questions.length }} 个子任务需要你补充信息，填写后会自动继续执行：
+                </div>
+                <div v-for="q in clarifyPending.questions" :key="q.taskId" class="clarify-item">
+                  <div class="clarify-label">{{ q.label }}</div>
+                  <div class="clarify-question">{{ q.question }}</div>
+                  <el-input
+                    v-model="clarifyPending.answers[q.taskId]"
+                    type="textarea"
+                    :rows="2"
+                    placeholder="在此填写说明..."
+                  />
+                </div>
+                <div class="clarify-actions">
+                  <el-button
+                    type="primary"
+                    size="small"
+                    :loading="clarifyPending.submitting"
+                    @click="submitClarify"
+                  >提交并继续执行</el-button>
+                </div>
               </div>
             </div>
           </div>
@@ -398,17 +603,30 @@
               <div class="msg-bubble streaming markdown-body" v-html="renderMd(streamingContent) + `<span class='cursor'>|</span>`"></div>
             </div>
           </div>
+
+          <!-- 工具执行实时日志（安装/部署等流式输出） -->
+          <div v-if="toolLogLines.length" class="tool-log-card">
+            <div class="tool-log-head" @click="toolLogCollapsed = !toolLogCollapsed">
+              <el-icon size="14"><Monitor /></el-icon>
+              <span>执行日志</span>
+              <span class="tool-log-count">{{ toolLogLines.length }} 行</span>
+              <el-icon class="think-chevron" :class="{ open: !toolLogCollapsed }" size="14"><ArrowDown /></el-icon>
+            </div>
+            <div class="tool-log-body" v-show="!toolLogCollapsed">
+              <pre class="tool-log-pre"><code v-for="(line, li) in toolLogLines" :key="li">{{ line }}</code></pre>
+            </div>
+          </div>
         </div>
         <!-- /msg-area-inner -->
       </div>
 
       <!-- 输入区 -->
-      <div class="composer">
+      <div :class="['composer', `composer-${agentMode}`]">
         <div class="composer-inner">
           <textarea
             class="composer-input"
             v-model="input"
-            placeholder="输入运维问题，Enter 发送，Shift+Enter 换行..."
+            :placeholder="agentMode === 'smart' ? '智能模式：Agent 将自主规划并调用工具完成任务...' : agentMode === 'multi' ? '多智能体：多个 Agent 并行协作处理复杂任务...' : '输入运维问题，Enter 发送，Shift+Enter 换行...'"
             :rows="2"
             @keydown.enter.exact.prevent="sendMessage"
             @keydown.enter.shift.exact="input += '\n'"
@@ -416,6 +634,12 @@
           ></textarea>
           <div class="composer-bar">
             <div class="cb-left">
+              <!-- 模式切换 -->
+              <div class="mode-switch" @click="cycleAgentMode" :title="agentModeLabel">
+                <el-icon><component :is="agentModeIcon" /></el-icon>
+                <span>{{ agentMode === 'normal' ? '普通' : agentMode === 'smart' ? '智能' : '多体' }}</span>
+                <span class="mode-dot" :class="`md-${agentMode}`"></span>
+              </div>
               <div
                 class="cb-select"
                 @click="nodeDropdownVisible = !nodeDropdownVisible"
@@ -445,6 +669,40 @@
                   </div>
                 </div>
               </div>
+              <div
+                class="cb-select"
+                @click="modelDropdownVisible = !modelDropdownVisible"
+                title="选择模型"
+              >
+                <el-icon><Cpu /></el-icon>
+                <span>{{ selectedModelName || "选择模型" }}</span>
+                <el-icon class="chevron"><ArrowDown /></el-icon>
+                <div v-if="modelDropdownVisible" class="cb-dropdown" @click.stop>
+                  <div
+                    v-for="m in availableModels"
+                    :key="m.key"
+                    :class="['cb-drop-item', m.key === selectedModel ? 'active' : '']"
+                    @click="
+                      selectModel(m.key);
+                      modelDropdownVisible = false;
+                    "
+                  >
+                    <span class="m-name">{{ m.name }}</span>
+                    <span class="model-meta">{{ m.builtin ? '内置' : (m.provider || '自定义') }}</span>
+                    <el-icon v-if="m.key === selectedModel" class="check"><Check /></el-icon>
+                    <el-icon
+                      v-if="!m.builtin"
+                      class="model-del"
+                      title="删除该模型"
+                      @click.stop="deleteModel(m)"
+                    ><Delete /></el-icon>
+                  </div>
+                  <div class="cb-drop-divider"></div>
+                  <div class="cb-drop-add" @click="openModelDialog">
+                    <el-icon><Plus /></el-icon><span>添加自定义模型</span>
+                  </div>
+                </div>
+              </div>
               <button
                 :class="['cb-btn', useKnowledge ? 'active' : '']"
                 @click="useKnowledge = !useKnowledge"
@@ -465,8 +723,39 @@
       </div>
     </section>
 
+    <!-- 添加自定义模型弹窗 -->
+    <el-dialog v-model="modelDialogVisible" title="添加自定义模型" width="480px" :close-on-click-modal="false">
+      <el-form label-width="92px">
+        <el-form-item label="模型名称" required>
+          <el-input v-model="modelForm.name" placeholder="如 deepseek-chat / gpt-4o-mini" />
+        </el-form-item>
+        <el-form-item label="供应商" required>
+          <el-select v-model="modelForm.provider" style="width:100%">
+            <el-option label="DeepSeek" value="deepseek" />
+            <el-option label="阿里云通义（DashScope）" value="aliyun" />
+            <el-option label="OpenAI 兼容" value="openai" />
+            <el-option label="Ollama 本地" value="ollama" />
+            <el-option label="自定义" value="custom" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="Base URL">
+          <el-input v-model="modelForm.baseUrl" placeholder="OpenAI 兼容接口地址，留空使用默认" />
+        </el-form-item>
+        <el-form-item label="API Key">
+          <el-input v-model="modelForm.apiKey" type="password" show-password placeholder="留空则使用默认密钥" />
+        </el-form-item>
+        <el-form-item label="上下文窗口">
+          <el-input-number v-model="modelForm.contextWindow" :min="1024" :step="4096" style="width:100%" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="modelDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="modelSaving" @click="saveModel">保存并启用</el-button>
+      </template>
+    </el-dialog>
+
     <!-- ====== 右侧监控面板 ====== -->
-    <aside class="cw-right" :class="{ collapsed: rightCollapsed }">
+    <aside class="cw-right" :class="{ collapsed: rightCollapsed }" v-loading="rightLoading" element-loading-text="加载系统指标..." element-loading-background="rgba(255,255,255,0.8)">
       <button
         class="right-toggle"
         @click="rightCollapsed = !rightCollapsed"
@@ -479,7 +768,7 @@
         <!-- 当前节点 -->
         <div class="rp-card">
           <div class="rp-head">
-            <span>当前节点</span>
+            <span style="display:inline-flex;align-items:center;gap:6px"><el-icon style="color:#1677ff"><Monitor /></el-icon><span>当前节点</span></span>
             <span :class="['rp-dot', nodeOnline ? 'online' : 'offline']"></span>
           </div>
           <div class="rp-node-info" v-if="selectedNode">
@@ -503,7 +792,7 @@
         <!-- 系统指标 -->
         <div class="rp-card">
           <div class="rp-head">
-            <span>系统指标</span>
+            <span style="display:inline-flex;align-items:center;gap:6px"><el-icon style="color:#1677ff"><DataLine /></el-icon><span>系统指标</span></span>
             <button class="rp-refresh" @click="refreshMetrics">
               <el-icon><Refresh /></el-icon>
             </button>
@@ -517,10 +806,10 @@
                   :style="{
                     color:
                       currentMetrics.cpu > 80
-                        ? '#ef4444'
+                        ? '#f45050'
                         : currentMetrics.cpu > 60
                           ? '#f59e0b'
-                          : '#22c55e',
+                          : '#20b26b',
                   }"
                   >{{ currentMetrics.cpu.toFixed(1) }}%</span
                 >
@@ -531,10 +820,10 @@
                     width: currentMetrics.cpu + '%',
                     background:
                       currentMetrics.cpu > 80
-                        ? '#ef4444'
+                        ? '#f45050'
                         : currentMetrics.cpu > 60
                           ? '#f59e0b'
-                          : '#3b82f6',
+                          : '#1677ff',
                   }"
                 ></span>
               </div>
@@ -548,10 +837,10 @@
                   :style="{
                     color:
                       currentMetrics.memory > 85
-                        ? '#ef4444'
+                        ? '#f45050'
                         : currentMetrics.memory > 65
                           ? '#f59e0b'
-                          : '#22c55e',
+                          : '#20b26b',
                   }"
                   >{{ currentMetrics.memory.toFixed(1) }}%</span
                 >
@@ -562,10 +851,10 @@
                     width: currentMetrics.memory + '%',
                     background:
                       currentMetrics.memory > 85
-                        ? '#ef4444'
+                        ? '#f45050'
                         : currentMetrics.memory > 65
                           ? '#f59e0b'
-                          : '#8b5cf6',
+                          : '#1677ff',
                   }"
                 ></span>
               </div>
@@ -579,10 +868,10 @@
                   :style="{
                     color:
                       currentMetrics.disk > 90
-                        ? '#ef4444'
+                        ? '#f45050'
                         : currentMetrics.disk > 70
                           ? '#f59e0b'
-                          : '#22c55e',
+                          : '#20b26b',
                   }"
                   >{{ currentMetrics.disk.toFixed(1) }}%</span
                 >
@@ -593,7 +882,7 @@
                     width: currentMetrics.disk + '%',
                     background:
                       currentMetrics.disk > 90
-                        ? '#ef4444'
+                        ? '#f45050'
                         : currentMetrics.disk > 70
                           ? '#f59e0b'
                           : '#f97316',
@@ -612,30 +901,36 @@
         <!-- 智能体状态 -->
         <div class="rp-card agent-status-card">
           <div class="rp-head">
-            <span>🧠 智能体状态</span>
+            <span style="display:inline-flex;align-items:center;gap:6px"><el-icon style="color:#1677ff"><Cpu /></el-icon><span>智能体状态</span></span>
             <span :class="['rp-dot', agentStatus.health === 'healthy' ? 'online' : agentStatus.health === 'warning' ? 'warning' : 'offline']"></span>
           </div>
           <div class="agent-status-grid">
             <div :class="['status-item', agentStatus.perception]">
-              <span class="status-icon">👁️</span>
+              <img :src="perceptionImg" class="status-icon" alt="感知" />
               <span class="status-label">感知</span>
               <span class="status-value">{{ perceptionText }}</span>
             </div>
             <div :class="['status-item', agentStatus.decision]">
-              <span class="status-icon">🧠</span>
+              <img :src="decisionImg" class="status-icon" alt="决策" />
               <span class="status-label">决策</span>
               <span class="status-value">{{ decisionText }}</span>
             </div>
             <div :class="['status-item', agentStatus.memory]">
-              <span class="status-icon">💾</span>
+              <img :src="memoryImg" class="status-icon" alt="记忆" />
               <span class="status-label">记忆</span>
               <span class="status-value">{{ memoryText }}</span>
             </div>
           </div>
           <div v-if="recentAnomalies.length > 0" class="anomaly-alert">
-            <div class="alert-title">⚠️ 检测到异常</div>
-            <div v-for="anomaly in recentAnomalies.slice(0, 2)" :key="anomaly.id">
-              <span>{{ anomaly.metric }}: {{ anomaly.value }} (阈值: {{ anomaly.threshold }})</span>
+            <div class="alert-title">检测到异常 ({{ recentAnomalies.length }})</div>
+            <div v-for="anomaly in recentAnomalies.slice(0, 2)" :key="anomaly.id" class="anomaly-row">
+              <span :class="['anomaly-level', anomaly.level]">{{ anomaly.level === 'critical' ? '严重' : '警告' }}</span>
+              <span>{{ anomaly.message || (anomaly.metric + ': ' + anomaly.value) }}</span>
+            </div>
+            <div v-if="recentAnomalies.length > 0" class="anomaly-more">
+              <el-button link type="primary" size="small" @click="showAnomaliesDialog = true">
+                查看全部 {{ recentAnomalies.length }} 条异常 <el-icon style="margin-left:2px"><ArrowRight /></el-icon>
+              </el-button>
             </div>
           </div>
         </div>
@@ -643,7 +938,7 @@
         <!-- 主动监测 -->
         <div class="rp-card proactive-card">
           <div class="rp-head">
-            <span>🔔 主动监测</span>
+            <span style="display:inline-flex;align-items:center;gap:6px"><el-icon style="color:#1677ff"><SwitchIcon /></el-icon><span>主动监测</span></span>
             <label class="proactive-switch">
               <input type="checkbox" v-model="proactiveMode" @change="toggleProactiveMode(proactiveMode)" />
               <span class="switch-track"></span>
@@ -663,8 +958,8 @@
         <!-- 学习洞察 -->
         <div class="rp-card learning-card">
           <div class="rp-head">
-            <span>💡 学习洞察</span>
-            <button class="rp-refresh" @click="loadInsights">
+            <span style="display:inline-flex;align-items:center;gap:6px"><el-icon style="color:#1677ff"><DataAnalysis /></el-icon><span>学习洞察</span></span>
+            <button class="rp-refresh" :class="{ spinning: insightsLoading }" :disabled="insightsLoading" @click="loadInsights">
               <el-icon><Refresh /></el-icon>
             </button>
           </div>
@@ -679,19 +974,19 @@
         <!-- 沙箱状态 -->
         <div class="rp-card sandbox-card" v-if="sandboxStatus">
           <div class="rp-head">
-            <span>📦 沙箱环境</span>
+            <span style="display:inline-flex;align-items:center;gap:6px"><el-icon style="color:#1677ff"><Box /></el-icon><span>沙箱环境</span></span>
             <span :class="['rp-dot', sandboxStatus.status === 'running' ? 'online' : 'offline']"></span>
           </div>
           <div class="sandbox-info">
-            <div class="sandbox-row"><span>状态</span><span>{{ sandboxStatus.status || '-' }}</span></div>
-            <div class="sandbox-row"><span>容器数</span><span>{{ sandboxStatus.containers ?? '-' }}</span></div>
-            <div class="sandbox-row"><span>内存</span><span>{{ sandboxStatus.memory || '-' }}</span></div>
+            <div class="sandbox-row"><span>模式</span><span>{{ sandboxStatus.mode || sandboxStatus.status || '-' }}</span></div>
+            <div class="sandbox-row"><span>Docker</span><span>{{ sandboxStatus.dockerAvailable ? '可用' : '不可用' }}</span></div>
+            <div class="sandbox-row"><span>超时</span><span>{{ sandboxStatus.timeout || 30 }}s</span></div>
           </div>
         </div>
 
         <!-- 快捷操作 -->
         <div class="rp-card">
-          <div class="rp-head"><span>快捷操作</span></div>
+          <div class="rp-head"><span style="display:inline-flex;align-items:center;gap:6px"><el-icon style="color:#1677ff"><MoreFilled /></el-icon><span>快捷操作</span></span></div>
           <div class="rp-quicks">
             <button @click="sendQuickPrompt('帮我做一次系统健康检查')">
               <el-icon><CircleCheck /></el-icon>
@@ -732,6 +1027,30 @@
       </template>
     </el-dialog>
 
+    <!-- 异常详情弹窗 -->
+    <el-dialog v-model="showAnomaliesDialog" title="异常详情" width="720px" :close-on-click-modal="false">
+      <el-table :data="recentAnomalies" max-height="400" size="small" stripe>
+        <el-table-column label="等级" width="80">
+          <template #default="s">
+            <span :class="['anomaly-tag', s.row.level === 'critical' ? 'tag-critical' : 'tag-warning']">
+              {{ s.row.level === 'critical' ? '严重' : '警告' }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="异常指标" prop="message" min-width="200" show-overflow-tooltip />
+        <el-table-column label="当前值" prop="value" width="100" />
+        <el-table-column label="偏离" width="80">
+          <template #default="s">{{ s.row.deviation || '-' }}%</template>
+        </el-table-column>
+        <el-table-column label="检测时间" width="170">
+          <template #default="s">{{ formatLocalTime(s.row.created_at) }}</template>
+        </el-table-column>
+      </el-table>
+      <template #footer>
+        <el-button @click="showAnomaliesDialog = false">关闭</el-button>
+      </template>
+    </el-dialog>
+
     <!-- 知识库引用抽屉 -->
     <el-drawer
       v-model="citationDrawerVisible"
@@ -745,7 +1064,7 @@
             <span class="cit-index">[{{ citationDetail.index }}]</span>
             <span class="cit-score">相关度: {{ (citationDetail.score * 100).toFixed(0) }}%</span>
           </div>
-          <div class="cit-doc">📄 {{ citationDetail.docTitle }}</div>
+          <div class="cit-doc">{{ citationDetail.docTitle }}</div>
           <div class="cit-section" v-if="citationDetail.section">{{ citationDetail.section }}</div>
           <el-divider />
           <div class="cit-content">{{ citationDetail.snippet }}</div>
@@ -754,6 +1073,11 @@
     </el-drawer>
   </div>
 </template>
+
+<script lang="ts">
+// 真正的模块级变量 — 组件销毁重建后仍保留（SPA 路由切换不丢失）
+const _sessionRuntimeState = new Map<string, any>();
+</script>
 
 <script setup lang="ts">
 import {
@@ -772,6 +1096,32 @@ import * as echarts from "echarts";
 import { marked } from "marked";
 import hljs from "highlight.js";
 import "highlight.js/styles/github.css";
+import robotImg from "../assets/robot.png";
+import agentSectionImg from "../assets/agentSection.png";
+import perceptionImg from "../assets/动态感知.png";
+import decisionImg from "../assets/决策.png";
+import memoryImg from "../assets/记忆 .png";
+import sessionListImg from "../assets/会话列表.png";
+import {
+  Monitor,
+  DataLine,
+  Cpu,
+  Switch as SwitchIcon,
+  DataAnalysis,
+  Box,
+  MoreFilled,
+  Check,
+  CircleClose,
+  Loading,
+  ArrowRight,
+  Expand,
+  Fold,
+  User,
+  CopyDocument,
+  Download,
+  RefreshLeft,
+} from "@element-plus/icons-vue";
+import { useAuth } from "../stores/auth";
 
 marked.setOptions({
   breaks: true,
@@ -822,11 +1172,15 @@ function handleCitationClick(event: MouseEvent, citations?: Citation[]) {
 interface Message {
   role: string;
   content: string;
+  status?: string;
   time?: string;
   plan?: any[];
   evidence?: any[];
   thinking?: { steps: ThinkStep[]; cards: EvidenceCard[]; elapsedTime?: number };
   citations?: Citation[];
+  subTasks?: SubTaskProgress[];
+  /** 该消息产生时的运行模式（normal / smart / multi），供"重新生成"恢复对应交互 */
+  mode?: 'normal' | 'multi' | 'smart';
 }
 interface Citation {
   index: number;
@@ -855,6 +1209,11 @@ const useKnowledge = ref(false);
 const agentMode = ref<'normal' | 'multi' | 'smart'>('normal'); // 智能体模式
 const multiAgentMode = computed(() => agentMode.value !== 'normal');
 const loading = ref(false);
+const sidebarLoading = ref(true);
+// 会话列表折叠状态
+const sessCollapsed = ref(false);
+const mainLoading = ref(true);
+const rightLoading = ref(true);
 const sending = ref(false); // 防抖锁
 const citationDrawerVisible = ref(false);
 const citationDetail = ref<Citation | null>(null);
@@ -878,6 +1237,10 @@ const modelDropdownVisible = ref(false);
 const rightCollapsed = ref(false);
 const thinkingCollapsed = ref(false);
 let eventSource: EventSource | null = null;
+// SSE 无活动看门狗：后端挂起/无响应时避免页面永久停留在"正在生成中"
+let sseLastActivity = 0;
+let sseWatchdog: ReturnType<typeof setInterval> | null = null;
+const SSE_NO_ACTIVITY_TIMEOUT = 5 * 60 * 1000; // 连续无事件 5 分钟视为超时
 
 const conversations = ref<Conversation[]>([]);
 const messages = ref<Message[]>([]);
@@ -889,6 +1252,7 @@ interface SessionRuntimeState {
   messages: Message[];
   thinkingSteps: ThinkStep[];
   evidenceCards: EvidenceCard[];
+  toolLogLines: string[];
   streamingContent: string;
   isMultiAgent: boolean;
   subTaskProgress: SubTaskProgress[];
@@ -896,19 +1260,20 @@ interface SessionRuntimeState {
   elapsedTime: number;
   elapsedTimerRef: any; // interval reference
 }
-const sessionRuntimeState = new Map<string, SessionRuntimeState>();
+// _sessionRuntimeState 已在模块级 <script> 中定义，此处不再重复声明
 
 // SSE事件在后台会话不可见时，同步更新其运行时状态
 function syncToRuntime(updater: (rt: SessionRuntimeState) => void) {
   const sid = generatingSessionId.value;
   if (!sid || sid === activeSession.value) return;
-  let rt = sessionRuntimeState.get(sid);
+  let rt = _sessionRuntimeState.get(sid);
   if (!rt) {
     // 如果运行时状态不存在（不应该发生），创建一个并保存当前状态
     rt = {
       messages: [],
       thinkingSteps: [],
       evidenceCards: [],
+      toolLogLines: [],
       streamingContent: "",
       isMultiAgent: false,
       subTaskProgress: [],
@@ -916,14 +1281,14 @@ function syncToRuntime(updater: (rt: SessionRuntimeState) => void) {
       elapsedTime: 0,
       elapsedTimerRef: null,
     };
-    sessionRuntimeState.set(sid, rt);
+    _sessionRuntimeState.set(sid, rt);
   }
   updater(rt);
 }
 
 const availableNodes = ref<any[]>([]);
-const availableModels = ref<{key: string, name: string}[]>([
-  { key: 'mock', name: 'Mock（演示）' }
+const availableModels = ref<{ key: string; name: string; provider?: string; builtin?: boolean; id?: number }[]>([
+  { key: 'mock', name: 'Mock（演示）', provider: 'internal', builtin: false }
 ]);
 const historyMode = ref(false); // 历史记录模式筛选
 const draftMode = ref(false);   // 草稿模式筛选
@@ -934,8 +1299,11 @@ async function loadModels() {
     const data = r?.data || r;
     if (Array.isArray(data) && data.length > 0) {
       availableModels.value = data.map((m: any) => ({
-        key: m.id || m.name || m.model,
-        name: m.displayName || m.name || m.model || m.id
+        key: m.name || m.model || m.id,
+        name: m.displayName || m.name || m.model,
+        provider: m.provider,
+        builtin: !!m.builtin,
+        id: m.id
       }));
       // 自动选中第一个模型
       if (selectedModel.value === 'mock' && availableModels.value.length > 0) {
@@ -944,6 +1312,61 @@ async function loadModels() {
     }
   } catch {
     /* keep defaults */
+  }
+}
+
+// ===== 模型管理（后端数据库存储） =====
+const modelDialogVisible = ref(false);
+const modelSaving = ref(false);
+const modelForm = ref({ name: '', provider: 'deepseek', baseUrl: '', apiKey: '', contextWindow: 32000 });
+
+function openModelDialog() {
+  modelForm.value = { name: '', provider: 'deepseek', baseUrl: '', apiKey: '', contextWindow: 32000 };
+  modelDialogVisible.value = true;
+}
+
+async function saveModel() {
+  const f = modelForm.value;
+  if (!f.name.trim()) { ElMessage.warning('请输入模型名称'); return; }
+  if (!f.provider.trim()) { ElMessage.warning('请选择供应商'); return; }
+  modelSaving.value = true;
+  try {
+    await api.agentCore.modelCreate({
+      name: f.name.trim(),
+      provider: f.provider.trim(),
+      baseUrl: f.baseUrl.trim(),
+      apiKey: f.apiKey.trim(),
+      contextWindow: Number(f.contextWindow) || 32000,
+    });
+    ElMessage.success('模型已添加并自动启用');
+    modelDialogVisible.value = false;
+    await loadModels();
+    const added = availableModels.value.find((m) => m.key === f.name.trim());
+    if (added) selectModel(added.key);
+  } catch (e: any) {
+    ElMessage.error(e?.message || '添加模型失败');
+  } finally {
+    modelSaving.value = false;
+  }
+}
+
+async function deleteModel(m: any) {
+  if (!m.id) return;
+  try {
+    await ElMessageBox.confirm(`确定删除自定义模型「${m.name}」吗？`, '删除模型', {
+      type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消',
+    });
+  } catch { return; }
+  try {
+    await api.agentCore.modelDelete(m.id);
+    ElMessage.success('模型已删除');
+    if (selectedModel.value === m.key) {
+      const rest = availableModels.value.filter((x) => x.key !== m.key);
+      if (rest.length) selectModel(rest[0].key);
+    }
+    await loadModels();
+  } catch (e: any) {
+    ElMessage.error(e?.message || '删除模型失败');
   }
 }
 
@@ -964,6 +1387,11 @@ interface EvidenceCard {
   time?: string;
 }
 const evidenceCards = ref<EvidenceCard[]>([]);
+// 工具执行实时日志行（安装/部署等流式输出，tool_log SSE 事件累积）
+const toolLogLines = ref<string[]>([]);
+const toolLogCollapsed = ref(false);
+// 后端实际推送过的状态集合：final 快照时过滤未走过的占位步骤（知识问答不会显示"审批/执行"等）
+const receivedStatuses = ref<Set<string>>(new Set());
 
 interface SubTaskProgress {
   taskId: string;
@@ -973,9 +1401,23 @@ interface SubTaskProgress {
   duration?: number;
   result?: string;
   agentType?: string;
+  thinkingSteps?: ThinkStep[];
+  evidenceCards?: EvidenceCard[];
+  collapsed?: boolean;
 }
 const subTaskProgress = ref<SubTaskProgress[]>([]);
 const isMultiAgent = ref(false);
+interface ClarifyQuestion {
+  taskId: string;
+  label: string;
+  question: string;
+}
+const clarifyPending = ref<null | {
+  runId: number;
+  questions: ClarifyQuestion[];
+  answers: Record<string, string>;
+  submitting: boolean;
+}>(null);
 
 const agentStatus = reactive({
   perception: 'idle',
@@ -987,6 +1429,7 @@ const agentStatus = reactive({
 });
 
 const recentAnomalies = ref<any[]>([]);
+const showAnomaliesDialog = ref(false);
 const proactiveMode = ref(false);
 const lastActiveCheck = ref<number | null>(null);
 const learningInsights = ref<any[]>([]);
@@ -1007,6 +1450,7 @@ const decisionText = computed(() => {
     thinking: '思考中',
     deciding: '决策中',
     acting: '执行中',
+    executing: '执行中',
   };
   return map[agentStatus.decision] || agentStatus.decision;
 });
@@ -1034,22 +1478,140 @@ const statusStepMap: Record<string, string> = {
 };
 
 function initThinkingSteps() {
-  thinkingSteps.value = Object.entries(statusStepMap).map(([k, v]) => ({
-    key: k,
-    label: v,
-    status: "pending" as const,
-  }));
+  // 每次新请求按当前模式重置多智能体状态，避免从多智能体切回其他模式后残留旧交互面板
+  isMultiAgent.value = agentMode.value === 'multi';
+  subTaskProgress.value = [];
+  if (agentMode.value === 'multi') {
+    // 多智能体模式：不展示常规思维链，使用并行执行面板（subtask_start 到达后填充）
+    thinkingSteps.value = [];
+  } else if (agentMode.value === 'smart') {
+    // 智能模式：先展示管线步骤（让用户看到准备进度），R*步骤到达时动态替换为 ReAct
+    thinkingSteps.value = Object.entries(statusStepMap).map(([k, v]) => ({
+      key: k,
+      label: v,
+      status: "pending" as const,
+    }));
+  } else {
+    thinkingSteps.value = Object.entries(statusStepMap).map(([k, v]) => ({
+      key: k,
+      label: v,
+      status: "pending" as const,
+    }));
+  }
   elapsedTime.value = 0;
   evidenceCards.value = [];
+  receivedStatuses.value = new Set();
+  toolLogLines.value = [];
+  toolLogCollapsed.value = false;
   thinkingCollapsed.value = false;
   startTimer();
 }
+/** 智能模式回放：取指定步骤对应的内容卡片（按 key 交错展示） */
+function cardsForStep(cards: any[] | undefined, key: string | undefined): any[] {
+  if (!Array.isArray(cards) || !key) return [];
+  return cards.filter((c) => c && c.step === key);
+}
+
+/** 无对应步骤的兜底卡片 */
+function orphanCards(t: any): any[] {
+  if (!t || !Array.isArray(t.cards)) return [];
+  const keys = new Set((t.steps || []).map((s: any) => s.key));
+  return t.cards.filter((c: any) => !c || !c.step || !keys.has(c.step));
+}
+
+function cardBadge(type: string | undefined): string {
+  if (type === "tool_exec") return "执行";
+  if (type === "tot") return "ToT";
+  if (type === "safety") return "审查";
+  if (type === "input_check") return "输入";
+  return "信息";
+}
+
 function updateThinkingStep(statusKey: string, detail?: string) {
+  // 智能模式：ReAct 动态步骤 (R1_REASON, R1_ACT, ...)
+  if (agentMode.value === 'smart' && statusKey.startsWith('R')) {
+    // 首次 ReAct 步骤到达：清除管线步骤，切换到 ReAct 展示
+    const firstReActStep = !thinkingSteps.value.some(s => s.key.startsWith('R'));
+    if (firstReActStep) {
+      thinkingSteps.value = [];
+      evidenceCards.value = [];
+      toolLogLines.value = [];
+    }
+    const existing = thinkingSteps.value.find(s => s.key === statusKey);
+    if (!existing) {
+      const parts = statusKey.split('_');
+      const round = parts[0].substring(1); // "R1" → "1"
+      const phase = parts[1]; // "REASON", "ACT", "OBSERVE", "DECIDE"
+      const phaseLabel: Record<string, string> = { REASON: '推理', ACT: '行动', OBSERVE: '观察', DECIDE: '决策' };
+      thinkingSteps.value.push({ key: statusKey, label: `第${round}轮 ${phaseLabel[phase] || phase}`, status: 'active', detail });
+    } else {
+      existing.status = 'active';
+      if (detail) existing.detail = detail;
+    }
+    // 将之前的步骤标记为完成
+    for (const s of thinkingSteps.value) {
+      if (s.key !== statusKey && s.status === 'active') s.status = 'done';
+    }
+    return;
+  }
+  // 普通模式：固定步骤映射
   const idx = thinkingSteps.value.findIndex((s) => s.key === statusKey);
   if (idx === -1) return;
   for (let i = 0; i < idx; i++) thinkingSteps.value[i].status = "done";
   thinkingSteps.value[idx].status = "active";
   if (detail) thinkingSteps.value[idx].detail = detail;
+}
+
+/** 多智能体子任务 ReAct 步骤（与智能模式同一套状态模型，按 taskId 路由） */
+function applySubTaskStep(tasks: SubTaskProgress[], taskId: string, statusKey: string) {
+  const task = tasks.find((t) => t.taskId === taskId);
+  if (!task) return;
+  if (!task.thinkingSteps) task.thinkingSteps = [];
+  if (statusKey.startsWith("R")) {
+    const existing = task.thinkingSteps.find((s) => s.key === statusKey);
+    if (!existing) {
+      const parts = statusKey.split("_");
+      const round = parts[0].substring(1);
+      const phase = parts[1];
+      const phaseLabel: Record<string, string> = {
+        REASON: "推理",
+        ACT: "行动",
+        OBSERVE: "观察",
+        DECIDE: "决策",
+      };
+      task.thinkingSteps.push({
+        key: statusKey,
+        label: `第${round}轮 ${phaseLabel[phase] || phase}`,
+        status: "active" as const,
+      });
+    } else {
+      existing.status = "active";
+    }
+    for (const s of task.thinkingSteps) {
+      if (s.key !== statusKey && s.status === "active") s.status = "done";
+    }
+  }
+}
+function updateSubTaskStep(taskId: string, statusKey: string) {
+  applySubTaskStep(subTaskProgress.value, taskId, statusKey);
+}
+
+/** 子任务证据徽标 */
+function subEvBadge(ev: EvidenceCard): string {
+  const step = ev.step || "";
+  if (step.endsWith("_REASON")) return "推理";
+  if (step.endsWith("_ACT")) return "执行";
+  if (step.endsWith("_OBSERVE")) return "观察";
+  if (step.endsWith("_DECIDE")) return "决策";
+  return ev.type === "react" ? "ReAct" : "信息";
+}
+
+const allCollapsed = computed(
+  () => subTaskProgress.value.length > 0 && subTaskProgress.value.every((t) => t.collapsed),
+);
+function toggleAllCollapsed() {
+  const target = !allCollapsed.value;
+  subTaskProgress.value.forEach((t) => (t.collapsed = target));
 }
 function markAllDone() {
   thinkingSteps.value.forEach((s) => {
@@ -1090,6 +1652,7 @@ let cpuInstance: echarts.ECharts | null = null;
 let memInstance: echarts.ECharts | null = null;
 let diskInstance: echarts.ECharts | null = null;
 let metricsTimer: any = null;
+let statusTimer: any = null;
 const MAX_DATA = 30;
 
 const currentMetrics = reactive({
@@ -1134,11 +1697,11 @@ function getChartOption(
 function initCharts() {
   if (cpuChart.value) {
     cpuInstance = echarts.init(cpuChart.value);
-    cpuInstance.setOption(getChartOption("CPU", "#3b82f6", cpuHistory, 100));
+    cpuInstance.setOption(getChartOption("CPU", "#1677ff", cpuHistory, 100));
   }
   if (memChart.value) {
     memInstance = echarts.init(memChart.value);
-    memInstance.setOption(getChartOption("内存", "#8b5cf6", memHistory, 100));
+    memInstance.setOption(getChartOption("内存", "#39c6e8", memHistory, 100));
   }
   if (diskChart.value) {
     diskInstance = echarts.init(diskChart.value);
@@ -1153,12 +1716,12 @@ function addDataPoint(history: number[], val: number) {
 function updateCharts() {
   if (cpuInstance)
     cpuInstance.setOption(
-      getChartOption("CPU", "#3b82f6", cpuHistory, 100),
+      getChartOption("CPU", "#1677ff", cpuHistory, 100),
       true,
     );
   if (memInstance)
     memInstance.setOption(
-      getChartOption("内存", "#8b5cf6", memHistory, 100),
+      getChartOption("内存", "#39c6e8", memHistory, 100),
       true,
     );
   if (diskInstance)
@@ -1287,16 +1850,11 @@ const completedSubTasks = computed(() =>
   subTaskProgress.value.filter(t => t.status === 'completed').length
 );
 
-function getAgentIcon(agentType?: string): string {
-  const icons: Record<string, string> = {
-    perception: '👁️',
-    decision: '🧠',
-    executor: '⚡',
-    memory: '💾',
-    analyzer: '🔍',
-  };
-  return icons[agentType || ''] || '🤖';
-}
+/** 所有分支已结束但最终报告未生成：正在 LLM 汇总阶段 */
+const synthesizing = computed(() =>
+  loading.value && isMultiAgent.value && subTaskProgress.value.length > 0 &&
+  subTaskProgress.value.every(t => t.status === 'completed' || t.status === 'failed')
+);
 
 function getProgressWidth(task: SubTaskProgress): string {
   if (task.status === 'completed') return '100%';
@@ -1460,7 +2018,7 @@ async function loadInitialData() {
     selectNode(availableNodes.value[0].id || 1);
   // 默认选中第一个会话
   if (conversations.value.length > 0 && !activeSession.value) {
-    switchSession(conversations.value[0]);
+    await switchSession(conversations.value[0]);
   }
 }
 
@@ -1480,13 +2038,8 @@ function selectNode(id: string | number) {
 
 function selectModel(cmd: string) {
   selectedModel.value = cmd;
-  const map: Record<string, string> = {
-    "qwen-plus": "通义千问 Plus",
-    "qwen-max": "通义千问 Max",
-    "deepseek-chat": "DeepSeek Chat",
-    mock: "Mock（演示）",
-  };
-  selectedModelName.value = map[cmd] || cmd;
+  const hit = availableModels.value.find((m) => m.key === cmd);
+  selectedModelName.value = hit?.name || cmd;
 }
 
 /* 智能体模式切换 */
@@ -1520,7 +2073,7 @@ async function confirmRename() {
     if (activeSession.value === conv.session) activeTitle.value = conv.title;
     // 尝试同步到后端
     try {
-      await api.createSession({ sessionId: extractSessionId(conv.session), title: conv.title });
+      await api.createSession({ sessionId: conv.session, title: conv.title });
     } catch { /* 本地已更新 */ }
   }
   showRenameDialog.value = false;
@@ -1559,28 +2112,18 @@ async function createSession() {
     switchSession(conv);
     ElMessage.success("会话已创建");
   } catch {
-    const conv: Conversation = {
-      title,
-      desc: "",
-      time: formatTime(new Date()),
-      status: "已创建",
-      node: selectedNodeName.value,
-      session: "conv_" + Date.now(),
-      createdAt: new Date().toISOString(),
-    };
-    conversations.value.unshift(conv);
-    switchSession(conv);
-    ElMessage.success("会话已创建（演示模式）");
+    ElMessage.error("会话创建失败");
   }
 }
 
 async function switchSession(c: Conversation) {
   // 保存当前会话的运行时状态（如果正在生成中）
   if (generatingSessionId.value && generatingSessionId.value !== c.session) {
-    sessionRuntimeState.set(generatingSessionId.value, {
+    _sessionRuntimeState.set(generatingSessionId.value, {
       messages: [...messages.value],
       thinkingSteps: thinkingSteps.value.map(s => ({ ...s })),
       evidenceCards: [...evidenceCards.value],
+      toolLogLines: [...toolLogLines.value],
       streamingContent: streamingContent.value,
       isMultiAgent: isMultiAgent.value,
       subTaskProgress: subTaskProgress.value.map(t => ({ ...t })),
@@ -1598,17 +2141,21 @@ async function switchSession(c: Conversation) {
   
   activeSession.value = c.session;
   activeTitle.value = c.title;
+  // 无运行时缓存的会话，清理残留的执行状态
+  const runtime = _sessionRuntimeState.get(c.session);
+  if (!runtime) {
+    const runningStatuses = ['EXECUTING','PLANNING','SAFETY_CHECKING','CREATED','INPUT_CHECKING','COLLECTING_CONTEXT','VERIFYING','WAITING_APPROVAL','进行中','RUNNING'];
+    if (runningStatuses.includes(c.status || '')) c.status = '';
+  }
   activeStatus.value = c.status;
   activeCreatedAt.value = c.createdAt || "";
   activeRunId.value = c.runId || null;
-  
-  // 检查目标会话是否正在生成中
-  const runtime = sessionRuntimeState.get(c.session);
   if (runtime && generatingSessionId.value === c.session) {
     // 恢复到生成中的状态
     messages.value = runtime.messages;
     thinkingSteps.value = runtime.thinkingSteps;
     evidenceCards.value = runtime.evidenceCards;
+    toolLogLines.value = runtime.toolLogLines || [];
     streamingContent.value = runtime.streamingContent;
     isMultiAgent.value = runtime.isMultiAgent;
     subTaskProgress.value = runtime.subTaskProgress;
@@ -1635,6 +2182,7 @@ async function switchSession(c: Conversation) {
   streamingContent.value = "";
   thinkingSteps.value = [];
   evidenceCards.value = [];
+  toolLogLines.value = [];
   subTaskProgress.value = [];
   isMultiAgent.value = false;
   stopLocalTimer();
@@ -1642,8 +2190,8 @@ async function switchSession(c: Conversation) {
   loading.value = false;
   sending.value = false;
   
-  const sid = extractSessionId(c.session);
-  if (sid > 0) {
+  const sid = c.session;
+  if (Number(sid) > 0) {
     try {
       const r: any = await api.messages(sid);
       const raw = r?.data || r;
@@ -1652,7 +2200,17 @@ async function switchSession(c: Conversation) {
           role: m.role === "ASSISTANT" ? "AGENT" : m.role || "AGENT",
           content: m.content || m.text || "",
           time: formatLocalTime(m.created_at || m.time || ""),
+          mode: m.mode || undefined,
           thinking: m.thinking || undefined,
+          // 多智能体并行树快照（历史回放，默认折叠）
+          subTasks: Array.isArray(m.subTasks)
+            ? m.subTasks.map((t: any) => ({
+                ...t,
+                thinkingSteps: t.thinkingSteps || [],
+                evidenceCards: t.evidenceCards || [],
+                collapsed: true,
+              }))
+            : undefined,
           _thinkCollapsed: true,
         }));
       }
@@ -1693,8 +2251,8 @@ async function deleteConversation(c: Conversation) {
     return;
   }
   try {
-    const sid = extractSessionId(c.session);
-    if (sid > 0) await api.deleteSession(sid);
+    const sid = c.session;
+    if (Number(sid) > 0) await api.deleteSession(sid);
   } catch {
     /* */
   }
@@ -1705,7 +2263,7 @@ async function deleteConversation(c: Conversation) {
   if (generatingSessionId.value === c.session) {
     closeSSE();
   }
-  sessionRuntimeState.delete(c.session);
+  _sessionRuntimeState.delete(c.session);
   if (activeSession.value === c.session) {
     closeSSE();
     activeSession.value = "";
@@ -1738,11 +2296,14 @@ async function sendMessage() {
   input.value = "";
   loading.value = true;
   generatingSessionId.value = activeSession.value;
+  // 立即更新决策状态为"执行中"
+  agentStatus.decision = 'executing';
   initThinkingSteps();
   const userMsg: Message = {
     role: "USER",
     content: text,
     time: formatTime(new Date()),
+    mode: agentMode.value,
   };
   messages.value.push(userMsg);
   const conv = conversations.value.find(
@@ -1768,7 +2329,7 @@ async function sendMessage() {
       } catch { /* kb search is optional */ }
     }
     const sendPayload = {
-      sessionId: extractSessionId(activeSession.value),
+      sessionId: activeSession.value,
       content: text,
       deepThink: deepThink.value,
       modelName: selectedModel.value,
@@ -1795,18 +2356,61 @@ async function sendMessage() {
       if (c2) c2.runId = data.runId;
       connectSSE(data.runId);
     } else {
-      mockAgentResponse(text);
+      markSendFailed("消息发送失败，请检查后端服务");
     }
   } catch {
-    mockAgentResponse(text);
+    markSendFailed("消息发送失败，请检查后端服务");
   } finally {
     sending.value = false;
   }
 }
 
-function extractSessionId(session: string | number): string | number {
-  if (!session) return "";
-  return session;
+function markSendFailed(tip: string) {
+  loading.value = false;
+  sending.value = false;
+  activeStatus.value = "发送失败";
+  agentStatus.decision = "ready";
+  markFailed("EXECUTING");
+  const last = messages.value[messages.value.length - 1];
+  if (last) last.status = "error";
+  const conv = conversations.value.find(
+    (c) => c.session === activeSession.value,
+  );
+  if (conv) conv.status = "发送失败";
+  closeSSE();
+  ElMessage.error(tip);
+}
+
+/* ─── SSE 无活动看门狗：后端挂起时主动失败，避免页面永久"正在生成中" ─── */
+function bumpSseActivity() {
+  sseLastActivity = Date.now();
+}
+function startSseWatchdog() {
+  stopSseWatchdog();
+  bumpSseActivity();
+  sseWatchdog = setInterval(() => {
+    // 审批等待期间后端不发事件，不判定超时（审批超时由后端 1800s 兜底）
+    if (activeStatus.value === "WAITING_APPROVAL") return;
+    if (Date.now() - sseLastActivity > SSE_NO_ACTIVITY_TIMEOUT) {
+      if (generatingSessionId.value === activeSession.value) {
+        markSendFailed("智能体回复超时，请重试");
+      } else {
+        // 后台会话超时：仅更新侧边栏状态后断开
+        const sid = generatingSessionId.value;
+        if (sid) {
+          const conv = conversations.value.find((c) => c.session === sid);
+          if (conv) conv.status = "失败";
+        }
+        closeSSE();
+      }
+    }
+  }, 15000);
+}
+function stopSseWatchdog() {
+  if (sseWatchdog) {
+    clearInterval(sseWatchdog);
+    sseWatchdog = null;
+  }
 }
 
 /* connectSSE — 通过 EventSource 接收后端实时推送 */
@@ -1820,10 +2424,23 @@ function connectSSE(runId: string | number) {
   const url = sseUrl(`/agent/runs/${runId}/events`);
   try {
     eventSource = new EventSource(url);
+    bumpSseActivity();
+    startSseWatchdog();
     eventSource.addEventListener("status", (e: MessageEvent) => {
+      bumpSseActivity();
       try {
         const d = JSON.parse(e.data);
+        // 多智能体子任务 ReAct 步骤（带 taskId），按分支路由，不影响全局状态
+        if (d.taskId) {
+          if (generatingSessionId.value === activeSession.value) {
+            updateSubTaskStep(d.taskId, d.status);
+          }
+          syncToRuntime(rt => applySubTaskStep(rt.subTaskProgress, d.taskId, d.status));
+          return;
+        }
         const isActive = generatingSessionId.value === activeSession.value;
+        // 记录后端真实走过的状态（供 final 快照过滤未执行的占位步骤）
+        if (d.status) receivedStatuses.value.add(d.status);
         if (isActive) {
           activeStatus.value = d.status;
           updateThinkingStep(d.status);
@@ -1842,6 +2459,7 @@ function connectSSE(runId: string | number) {
         );
         if (conv) conv.status = statusText(d.status);
         if (["BLOCKED", "FAILED", "CANCELLED", "TIMEOUT"].includes(d.status)) {
+          agentStatus.decision = 'ready';
           if (generatingSessionId.value === activeSession.value) {
             markFailed(d.status);
             loading.value = false;
@@ -1850,7 +2468,7 @@ function connectSSE(runId: string | number) {
             // 后台会话失败：标记运行时步骤
             const sid = generatingSessionId.value;
             if (sid) {
-              const rt = sessionRuntimeState.get(sid);
+              const rt = _sessionRuntimeState.get(sid);
               if (rt) {
                 const s = rt.thinkingSteps.find(x => x.key === d.status);
                 if (s) s.status = "failed";
@@ -1863,11 +2481,12 @@ function connectSSE(runId: string | number) {
           closeSSE();
         }
         if (["SUCCESS"].includes(d.status)) {
+          agentStatus.decision = 'ready';
           if (isActive) markAllDone();
           else {
             const sid = generatingSessionId.value;
             if (sid) {
-              const rt = sessionRuntimeState.get(sid);
+              const rt = _sessionRuntimeState.get(sid);
               if (rt) rt.thinkingSteps.forEach(s => { if (s.status !== "failed") s.status = "done"; });
             }
           }
@@ -1877,14 +2496,27 @@ function connectSSE(runId: string | number) {
       }
     });
     eventSource.addEventListener("chunk", (e: MessageEvent) => {
+      bumpSseActivity();
       try {
         const d = JSON.parse(e.data);
         const text = d.text || "";
         if (text && text !== "null") {
-          if (generatingSessionId.value === activeSession.value) {
-            streamingContent.value += text;
+          if (d.taskId) {
+            // 子任务回答流式写入对应分支
+            if (generatingSessionId.value === activeSession.value) {
+              const task = subTaskProgress.value.find(t => t.taskId === d.taskId);
+              if (task) task.result = (task.result || "") + text;
+            }
+            syncToRuntime(rt => {
+              const rtTask = rt.subTaskProgress.find(t => t.taskId === d.taskId);
+              if (rtTask) rtTask.result = (rtTask.result || "") + text;
+            });
+          } else {
+            if (generatingSessionId.value === activeSession.value) {
+              streamingContent.value += text;
+            }
+            syncToRuntime(rt => { rt.streamingContent += text; });
           }
-          syncToRuntime(rt => { rt.streamingContent += text; });
         }
         scrollToBottom();
       } catch (_e) {
@@ -1892,6 +2524,7 @@ function connectSSE(runId: string | number) {
       }
     });
     eventSource.addEventListener("evidence", (e: MessageEvent) => {
+      bumpSseActivity();
       try {
         const d = JSON.parse(e.data);
         const card: EvidenceCard = {
@@ -1901,16 +2534,55 @@ function connectSSE(runId: string | number) {
           detail: d.detail,
           time: formatTime(new Date()),
         };
-        if (generatingSessionId.value === activeSession.value) {
-          evidenceCards.value.push(card);
+        if (d.taskId) {
+          // 子任务 ReAct 证据，按分支归档
+          if (generatingSessionId.value === activeSession.value) {
+            const task = subTaskProgress.value.find(t => t.taskId === d.taskId);
+            if (task) {
+              if (!task.evidenceCards) task.evidenceCards = [];
+              task.evidenceCards.push(card);
+            }
+          }
+          syncToRuntime(rt => {
+            const rtTask = rt.subTaskProgress.find(t => t.taskId === d.taskId);
+            if (rtTask) {
+              if (!rtTask.evidenceCards) rtTask.evidenceCards = [];
+              rtTask.evidenceCards.push({ ...card });
+            }
+          });
+        } else {
+          if (generatingSessionId.value === activeSession.value) {
+            evidenceCards.value.push(card);
+          }
+          syncToRuntime(rt => { rt.evidenceCards.push({ ...card }); });
         }
-        syncToRuntime(rt => { rt.evidenceCards.push({ ...card }); });
+        scrollToBottom();
+      } catch (_e) {
+        /* ignore */
+      }
+    });
+    eventSource.addEventListener("tool_log", (e: MessageEvent) => {
+      bumpSseActivity();
+      try {
+        const d = JSON.parse(e.data);
+        const text = d?.text ?? "";
+        if (!text) return;
+        if (generatingSessionId.value === activeSession.value) {
+          toolLogLines.value.push(text);
+          // 上限保护，避免长任务日志无限膨胀
+          if (toolLogLines.value.length > 2000) toolLogLines.value.splice(0, toolLogLines.value.length - 2000);
+        }
+        syncToRuntime(rt => {
+          rt.toolLogLines.push(text);
+          if (rt.toolLogLines.length > 2000) rt.toolLogLines.splice(0, rt.toolLogLines.length - 2000);
+        });
         scrollToBottom();
       } catch (_e) {
         /* ignore */
       }
     });
     eventSource.addEventListener("subtask_start", (e: MessageEvent) => {
+      bumpSseActivity();
       try {
         const d = JSON.parse(e.data);
         const task: SubTaskProgress = {
@@ -1919,18 +2591,28 @@ function connectSSE(runId: string | number) {
           status: 'running' as const,
           startTime: Date.now(),
           agentType: d.agentType,
+          thinkingSteps: [],
+          evidenceCards: [],
+          collapsed: false,
+        };
+        // taskId 已存在（如澄清后重新执行）则重置该分支，避免重复添加
+        const upsert = (list: SubTaskProgress[]) => {
+          const idx = list.findIndex(t => t.taskId === d.taskId);
+          if (idx >= 0) list[idx] = task;
+          else list.push(task);
         };
         if (generatingSessionId.value === activeSession.value) {
           isMultiAgent.value = true;
-          subTaskProgress.value.push(task);
+          upsert(subTaskProgress.value);
         }
-        syncToRuntime(rt => { rt.isMultiAgent = true; rt.subTaskProgress.push({ ...task }); });
+        syncToRuntime(rt => { rt.isMultiAgent = true; upsert(rt.subTaskProgress); });
         scrollToBottom();
       } catch (_e) {
         /* ignore */
       }
     });
     eventSource.addEventListener("subtask_complete", (e: MessageEvent) => {
+      bumpSseActivity();
       try {
         const d = JSON.parse(e.data);
         if (generatingSessionId.value === activeSession.value) {
@@ -1954,7 +2636,28 @@ function connectSSE(runId: string | number) {
         /* ignore */
       }
     });
+    eventSource.addEventListener("clarify", (e: MessageEvent) => {
+      try {
+        const d = JSON.parse(e.data);
+        if (generatingSessionId.value === activeSession.value) {
+          clarifyPending.value = {
+            runId: d.runId,
+            questions: (d.questions || []).map((q: any) => ({
+              taskId: q.taskId,
+              label: q.label,
+              question: q.question,
+            })),
+            answers: {},
+            submitting: false,
+          };
+        }
+        scrollToBottom();
+      } catch (_e) {
+        /* ignore */
+      }
+    });
     eventSource.addEventListener("clarify_request", (e: MessageEvent) => {
+      bumpSseActivity();
       try {
         const d = JSON.parse(e.data);
         ElMessageBox.prompt(
@@ -1974,14 +2677,46 @@ function connectSSE(runId: string | number) {
         /* ignore */
       }
     });
+    eventSource.addEventListener("whitelist_request", (e: MessageEvent) => {
+      bumpSseActivity();
+      try {
+        const d = JSON.parse(e.data);
+        const tool = d.tool || '未知工具';
+        ElMessageBox.confirm(
+          `工具「${tool}」不在宿主机执行代理白名单中，是否将其加入白名单并自动重试？`,
+          '工具白名单确认',
+          {
+            confirmButtonText: '添加到白名单',
+            cancelButtonText: '拒绝',
+            type: 'warning',
+          }
+        ).then(() => {
+          api.whitelistDecision(d.runId, { allow: true });
+        }).catch(() => {
+          api.whitelistDecision(d.runId, { allow: false });
+        });
+      } catch (_e) {
+        /* ignore */
+      }
+    });
     eventSource.addEventListener("approval", (e: MessageEvent) => {
       try {
         const d = JSON.parse(e.data);
         if (generatingSessionId.value === activeSession.value) {
+          const steps: any[] = d.steps || [];
+          const lines = steps
+            .map((s: any, i: number) => {
+              const tool = s.tool || '?';
+              const a = s.args || {};
+              const mode = a.mode ? `[${a.mode}]` : '';
+              const path = a.path ? ` ${a.path}` : '';
+              return `${i + 1}. ${tool}${mode}${path}`;
+            })
+            .join('\n');
           activeApproval.value = {
             id: d.approvalId,
             title: "高危运维动作审批",
-            plan: "需要审批确认后方可执行变更操作",
+            plan: lines || "需要审批确认后方可执行变更操作",
             status: "PENDING",
           };
           activeStatus.value = "WAITING_APPROVAL";
@@ -1991,6 +2726,7 @@ function connectSSE(runId: string | number) {
       }
     });
     eventSource.addEventListener("final", (e: MessageEvent) => {
+      bumpSseActivity();
       try {
         const d = JSON.parse(e.data);
         const sid = generatingSessionId.value;
@@ -2001,7 +2737,7 @@ function connectSSE(runId: string | number) {
           markAllDone();
         } else if (sid) {
           // 后台会话完成：标记运行时步骤为完成
-          const rt = sessionRuntimeState.get(sid);
+          const rt = _sessionRuntimeState.get(sid);
           if (rt) {
             rt.thinkingSteps.forEach(s => { if (s.status !== "failed") s.status = "done"; });
           }
@@ -2012,8 +2748,13 @@ function connectSSE(runId: string | number) {
           role: "AGENT",
           content: d.answer || "执行完成",
           time: formatTime(new Date()),
+          mode: d.mode || 'smart',
           thinking: {
-            steps: thinkingSteps.value.map((s) => ({ ...s })),
+            // 只保留真实走过的步骤（R* ReAct 动态步骤 / 后端推送过的状态 / 有证据卡片的步骤），
+            // 避免知识问答等 0 工具场景误显示"等待审批/执行工具"等占位步骤
+            steps: thinkingSteps.value
+              .filter((s) => s.key.startsWith("R") || receivedStatuses.value.has(s.key) || evidenceCards.value.some((c) => c.step === s.key))
+              .map((s) => ({ ...s })),
             cards: evidenceCards.value.map((c) => ({ ...c })),
             elapsedTime: elapsedTime.value,
           },
@@ -2022,6 +2763,9 @@ function connectSSE(runId: string | number) {
             index: c.index, chunkId: c.chunkId, docTitle: c.docTitle,
             kbId: c.kbId, section: c.section, score: c.score, snippet: c.snippet,
           })),
+          subTasks: isMultiAgent.value && subTaskProgress.value.length
+            ? subTaskProgress.value.map((t) => ({ ...t, collapsed: true }))
+            : undefined,
         };
         
         if (isActive) {
@@ -2037,9 +2781,13 @@ function connectSSE(runId: string | number) {
           sending.value = false;
           thinkingSteps.value = [];
           evidenceCards.value = [];
+          toolLogLines.value = [];
+          // 面板数据已快照进消息，收起独立面板，避免与报告位置错乱
+          isMultiAgent.value = false;
+          subTaskProgress.value = [];
         } else if (sid) {
           // 后台会话完成：保存到运行时状态，供切回时恢复
-          const rt = sessionRuntimeState.get(sid);
+          const rt = _sessionRuntimeState.get(sid);
           if (rt) {
             rt.messages.push(msg);
           }
@@ -2053,8 +2801,8 @@ function connectSSE(runId: string | number) {
         
         // 清除生成中和运行时状态
         generatingSessionId.value = null;
-        sessionRuntimeState.delete(activeSession.value);
-        if (sid) sessionRuntimeState.delete(sid);
+        _sessionRuntimeState.delete(activeSession.value);
+        if (sid) _sessionRuntimeState.delete(sid);
         closeSSE();
         scrollToBottom();
       } catch (_e) {
@@ -2063,10 +2811,7 @@ function connectSSE(runId: string | number) {
     });
     eventSource.onerror = () => {
       if (generatingSessionId.value === activeSession.value) {
-        loading.value = false;
-        sending.value = false;
-        closeSSE();
-        mockAgentResponse("");
+        markSendFailed("连接中断，请重试");
       } else {
         // 后台会话出错：只更新侧边栏状态
         const sid = generatingSessionId.value;
@@ -2078,11 +2823,12 @@ function connectSSE(runId: string | number) {
       }
     };
   } catch (_e) {
-    mockAgentResponse("");
+    markSendFailed("连接中断，请重试");
   }
 }
 
 function closeSSE() {
+  stopSseWatchdog();
   if (eventSource) {
     eventSource.close();
     eventSource = null;
@@ -2090,112 +2836,78 @@ function closeSSE() {
   stopTimer();
   streamingContent.value = "";
   if (generatingSessionId.value) {
-    sessionRuntimeState.delete(generatingSessionId.value);
+    _sessionRuntimeState.delete(generatingSessionId.value);
     generatingSessionId.value = null;
   }
 }
 
-function mockAgentResponse(userText: string) {
-  /* ... same as before ... */
-  const responseContent = userText.includes("磁盘")
-    ? "分析完成。根分区 /dev/sda1 使用率已达 96%，主要占用来自 /var/log 目录（约 85G）。\n\n建议：\n1. 清理 /var/log 下超过 30 天的日志文件\n2. 压缩归档历史日志\n3. 调整 logrotate 策略\n\n⚠ 注意：清理操作需要审批确认。"
-    : userText.includes("端口")
-      ? "8080 端口当前被进程 java (PID: 28341) 占用，进程名称为 os-agent-backend。这是系统自有服务，无需处理。"
-      : userText.includes("负载")
-        ? "系统负载 15min 内从 0.42 升至 2.85，主要 CPU 消耗来自日志轮转进程 (logrotate) 和 openGauss WAL writer。属于临时性负载，预计 5 分钟内恢复。"
-        : userText.includes("Nginx") || userText.includes("服务")
-          ? "Nginx 服务当前状态正常，已运行 15 天 3 小时。最近一次配置加载于 3 天前，无错误日志。活跃连接数：128。"
-          : userText.includes("日志")
-            ? "系统日志最近 24 小时内共有 3 条 WARNING 和 0 条 ERROR。主要警告来自 systemd 服务健康检查超时（已自动恢复）。"
-            : "诊断完成。系统运行状态正常，未发现异常。如需深入分析，请提供更具体的问题描述。";
-  messages.value.push({
-    role: "AGENT",
-    content: "好的，我将帮您分析...",
-    time: formatTime(new Date()),
-  });
-  activeStatus.value = "进行中";
-  const conv = conversations.value.find(
-    (c) => c.session === activeSession.value,
-  );
-  if (conv) conv.status = "进行中";
-  scrollToBottom();
-  const mockSteps = [
-    "INPUT_CHECKING",
-    "COLLECTING_CONTEXT",
-    "PLANNING",
-    "SAFETY_CHECKING",
-    "EXECUTING",
-    "VERIFYING",
-  ];
-  mockSteps.forEach((s, i) => {
-    setTimeout(() => updateThinkingStep(s), i * 300 + 200);
-  });
-  setTimeout(() => {
-    markAllDone();
-    messages.value.push({
-      role: "AGENT",
-      content: responseContent,
-      time: formatTime(new Date()),
-    });
-    activeStatus.value = "已完成";
-    loading.value = false;
-    const c2 = conversations.value.find(
-      (c) => c.session === activeSession.value,
-    );
-    if (c2) {
-      c2.status = "已完成";
-      c2.messages = messages.value;
-    }
-    scrollToBottom();
-  }, 2200);
+/** 提交多智能体澄清表单，唤醒后端挂起的子任务 */
+async function submitClarify() {
+  const p = clarifyPending.value;
+  if (!p || p.submitting) return;
+  p.submitting = true;
+  try {
+    await api.clarify(p.runId, p.answers);
+    clarifyPending.value = null;
+    ElMessage.success("已提交，子任务继续执行中...");
+  } catch (_e) {
+    ElMessage.error("提交失败，请重试");
+  } finally {
+    if (clarifyPending.value) clarifyPending.value.submitting = false;
+  }
 }
 
-async function cancelRun() {
+/** 暂停运行：保留已生成内容，切断前后端 SSE 并停止后端执行 */
+async function pauseRun() {
   if (!activeRunId.value) return;
-  const wasLoading = loading.value;
+  const wasStreaming = !!streamingContent.value.trim();
+  // 保留已生成的部分回复，避免丢失
+  if (wasStreaming) {
+    messages.value.push({
+      role: "AGENT",
+      content: streamingContent.value,
+      time: formatTime(new Date()),
+    });
+  }
+  // 通知后端停止 run 执行（中断线程，防止后台空转）
   try {
     await api.cancel(activeRunId.value);
   } catch {
-    /* */
+    /* 后端不可达时仍在前端断开 */
   }
+  // 切断 SSE 连接，停止接收流式事件
   closeSSE();
-  if (wasLoading) {
-    loading.value = false;
-    sending.value = false;
-    activeStatus.value = "已取消";
-    messages.value.push({
-      role: "AGENT",
-      content: "任务已被用户取消。",
-      time: formatTime(new Date()),
-    });
-    const conv = conversations.value.find(
-      (c) => c.session === activeSession.value,
-    );
-    if (conv) conv.status = "已取消";
-    ElMessage.info("任务已取消");
-  }
+  loading.value = false;
+  sending.value = false;
+  activeStatus.value = "已暂停";
+  const conv = conversations.value.find((c) => c.session === activeSession.value);
+  if (conv) conv.status = "已暂停";
+  ElMessage.info(wasStreaming ? "已暂停，保留已生成的内容" : "已暂停生成");
 }
 
 async function retryRun() {
   if (!activeRunId.value) return;
   loading.value = true;
   generatingSessionId.value = activeSession.value;
+  // 回到该回复原本的模式：重新生成时展示对应模式的交互（思考链 / 多智能体面板 / 普通管线）
+  const lastAi = [...messages.value].reverse().find((m) => m.role !== "USER");
+  if (lastAi?.mode) agentMode.value = lastAi.mode;
   initThinkingSteps();
   try {
     const r: any = await api.retry(activeRunId.value);
     const data = r?.data || r;
     if (data?.runId) {
       activeRunId.value = data.runId;
-      ElMessage.info("正在重试...");
+      ElMessage.info("正在重新生成...");
       connectSSE(data.runId);
     } else {
-      // 用原 runId 重连
-      ElMessage.info("正在重试...");
+      // 后端未返回新 runId：用原 runId 重连
+      ElMessage.info("正在重新生成...");
       connectSSE(activeRunId.value);
     }
   } catch {
     loading.value = false;
-    ElMessage.error("重试失败");
+    ElMessage.error("重新生成失败");
   }
 }
 
@@ -2224,6 +2936,8 @@ function clearMessages() {
   activeStatus.value = "";
   thinkingSteps.value = [];
   evidenceCards.value = [];
+  subTaskProgress.value = [];
+  isMultiAgent.value = false;
   const conv = conversations.value.find(
     (c) => c.session === activeSession.value,
   );
@@ -2251,10 +2965,6 @@ async function handleApproval(approved: boolean) {
   activeApproval.value = null;
 }
 
-function loadMoreConversations() {
-  ElMessage.info("加载更多会话");
-}
-
 function refreshMetrics() {
   loadNodes().then(() => {
     if (selectedNode.value) {
@@ -2269,11 +2979,16 @@ function refreshMetrics() {
 
 async function refreshAgentStatus() {
   try {
-    const r: any = await api.agentCore.health();
+    const r: any = await api.agentCore.agentStatus();
     if (r?.data) {
-      Object.assign(agentStatus, r.data);
+      agentStatus.perception = r.data.perception || 'idle';
+      agentStatus.decision = r.data.decision || 'ready';
+      agentStatus.memory = r.data.memory || 'learning';
+      agentStatus.health = r.data.health || 'healthy';
+      agentStatus.anomalyCount = r.data.anomalyCount || 0;
+      agentStatus.lastInspection = r.data.lastInspection || null;
     }
-  } catch { /* ignore */ }
+  } catch { /* agent-status 接口不可用时保持旧值 */ }
   
   try {
     const pr: any = await api.agentCore.proactiveStatus();
@@ -2288,7 +3003,7 @@ async function loadAnomalies() {
     const r: any = await api.agentCore.inspectionReport();
     const data = r?.data || r;
     if (data?.anomalies) {
-      recentAnomalies.value = data.anomalies.slice(0, 5);
+      recentAnomalies.value = data.anomalies;
     }
   } catch { /* ignore */ }
 }
@@ -2298,6 +3013,8 @@ async function toggleProactiveMode(enabled: boolean) {
     await api.agentCore.setProactiveMode(enabled);
     proactiveMode.value = enabled;
     lastActiveCheck.value = Date.now();
+    // 立即刷新感知状态
+    refreshAgentStatus();
     ElMessage.success(enabled ? '已开启主动监测' : '已关闭主动监测');
   } catch (e) {
     ElMessage.error('操作失败');
@@ -2305,25 +3022,26 @@ async function toggleProactiveMode(enabled: boolean) {
   }
 }
 
+const insightsLoading = ref(false);
 async function loadInsights() {
+  if (insightsLoading.value) return;
+  insightsLoading.value = true;
   try {
+    // 使用专门的学习洞察接口（返回完整 insights 列表），失败时保留原有数据
     const r: any = await api.agentCore.memoryStats();
-    const data = r?.data || r;
-    if (data?.insights) {
-      learningInsights.value = data.insights;
-    } else {
-      learningInsights.value = [
-        { id: 1, type: '模式识别', description: '检测到磁盘使用率超过80%时，系统响应时间平均增加40%', confidence: 85 },
-        { id: 2, type: '趋势预测', description: '根据历史数据，周一早高峰CPU负载会比平时高30%', confidence: 78 },
-        { id: 3, type: '异常检测', description: '内存使用率在30分钟内骤升超过20%可能预示内存泄漏', confidence: 92 },
-      ];
+    const list: any[] = r?.data?.insights;
+    if (Array.isArray(list) && list.length) {
+      learningInsights.value = list.map((it: any) => ({
+        id: it.id,
+        type: it.type,
+        description: it.description,
+        confidence: it.confidence,
+      }));
     }
   } catch {
-    learningInsights.value = [
-      { id: 1, type: '模式识别', description: '检测到磁盘使用率超过80%时，系统响应时间平均增加40%', confidence: 85 },
-      { id: 2, type: '趋势预测', description: '根据历史数据，周一早高峰CPU负载会比平时高30%', confidence: 78 },
-      { id: 3, type: '异常检测', description: '内存使用率在30分钟内骤升超过20%可能预示内存泄漏', confidence: 92 },
-    ];
+    /* keep previous insights */
+  } finally {
+    insightsLoading.value = false;
   }
 }
 
@@ -2341,6 +3059,72 @@ function formatLocalTime(d: Date | string) {
   return `${dt.getFullYear()}-${pad(dt.getMonth()+1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}:${pad(dt.getSeconds())}`;
 }
 
+// ===== 用户真实头像 =====
+const auth = useAuth();
+const myAvatarUrl = ref('');
+async function loadMyAvatar() {
+  const uid = auth.user?.id;
+  if (!uid) return;
+  try {
+    const blob: any = await api.avatarBlob(uid);
+    if (blob && blob.size) {
+      if (myAvatarUrl.value) URL.revokeObjectURL(myAvatarUrl.value);
+      myAvatarUrl.value = URL.createObjectURL(blob);
+    }
+  } catch {
+    /* 保留字母/图标头像 */
+  }
+}
+
+// ===== AI 回复操作条 =====
+function isLastAiMessage(m: any, i: number) {
+  return m.role !== 'USER' && i === messages.value.length - 1;
+}
+
+async function copyMessage(m: any) {
+  const text = m.content || '';
+  try {
+    // 优先使用 Clipboard API（需要安全上下文 HTTPS/localhost）
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      ElMessage.success('已复制回复内容');
+      return;
+    }
+    throw new Error('no-secure-context');
+  } catch {
+    // 回退：临时 textarea + execCommand（兼容 HTTP 环境）
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      ta.style.pointerEvents = 'none';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      if (ok) {
+        ElMessage.success('已复制回复内容');
+      } else {
+        ElMessage.error('复制失败，请手动选择文本');
+      }
+    } catch {
+      ElMessage.error('复制失败，请手动选择文本');
+    }
+  }
+}
+
+function downloadMessageMd(m: any) {
+  const blob = new Blob([m.content || ''], { type: 'text/markdown;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `AegisOS-回复-${Date.now()}.md`;
+  a.click();
+  URL.revokeObjectURL(url);
+  ElMessage.success('已导出 Markdown');
+}
+
 // 自动滚动到最新消息
 watch(
   () => messages.value.length,
@@ -2351,1873 +3135,97 @@ watch(
   () => scrollToBottom(),
 );
 
+let mounted = true;
 onMounted(() => {
+  loadMyAvatar();
   loadModels();
   loadSboxStatus();
   loadInitialData().then(() => {
+    sidebarLoading.value = false;
+    mainLoading.value = false;
+    rightLoading.value = false;
+
+    // 清理数据库中残留的执行状态（无运行时缓存的会话不应显示为"执行中"）
+    const runningStatuses = ['EXECUTING','PLANNING','SAFETY_CHECKING','CREATED','INPUT_CHECKING','COLLECTING_CONTEXT','VERIFYING','WAITING_APPROVAL','进行中','RUNNING'];
+    conversations.value.forEach(c => {
+      if (!_sessionRuntimeState.has(c.session) && runningStatuses.includes(c.status || '')) {
+        c.status = '';
+      }
+    });
+    // 同步修正当前选中会话的 activeStatus
+    if (activeSession.value) {
+      const conv = conversations.value.find(c => c.session === activeSession.value);
+      if (conv) activeStatus.value = conv.status || '';
+    }
+
+    // 页面切换回来后恢复正在执行的任务状态（仅从缓存恢复，不信任数据库中的旧状态）
+    const activeConv = conversations.value.find(c => c.session === activeSession.value);
+    const rt = _sessionRuntimeState.get(activeSession.value);
+    if (rt && activeConv) {
+      agentStatus.decision = 'executing';
+      generatingSessionId.value = activeSession.value;
+      loading.value = true;
+      messages.value = rt.messages;
+      thinkingSteps.value = rt.thinkingSteps;
+      evidenceCards.value = rt.evidenceCards;
+      toolLogLines.value = rt.toolLogLines || [];
+      streamingContent.value = rt.streamingContent;
+      isMultiAgent.value = rt.isMultiAgent;
+      subTaskProgress.value = rt.subTaskProgress;
+      elapsedTime.value = rt.elapsedTime;
+      _sessionRuntimeState.delete(activeSession.value); // 恢复后清理
+      if (activeConv.runId) {
+        activeRunId.value = activeConv.runId;
+        connectSSE(activeConv.runId);
+      }
+    }
     nextTick(() => {
       initCharts();
       initTrendData();
     });
     metricsTimer = setInterval(fetchAndUpdateCharts, 5000);
+  }).catch(() => {
+    if (!mounted) return;
+    sidebarLoading.value = false;
+    mainLoading.value = false;
+    rightLoading.value = false;
   });
-  refreshAgentStatus();
-  loadAnomalies();
-  loadInsights();
+  async function pollStatus() {
+    await refreshAgentStatus();
+    await loadAnomalies();
+    await loadInsights();
+  }
+  pollStatus();
+  statusTimer = setInterval(pollStatus, 10000);
   window.addEventListener("resize", resizeCharts);
 });
 onBeforeUnmount(() => {
+  mounted = false;
+  // 路由离开前保存正在生成中的会话状态
+  if (generatingSessionId.value) {
+    _sessionRuntimeState.set(generatingSessionId.value, {
+      messages: [...messages.value],
+      thinkingSteps: thinkingSteps.value.map(s => ({ ...s })),
+      evidenceCards: [...evidenceCards.value],
+      toolLogLines: [...toolLogLines.value],
+      streamingContent: streamingContent.value,
+      isMultiAgent: isMultiAgent.value,
+      subTaskProgress: subTaskProgress.value.map(t => ({ ...t })),
+      runId: activeRunId.value || 0,
+      elapsedTime: elapsedTime.value,
+      elapsedTimerRef: null, // 定时器不能跨组件传递
+    });
+  }
   closeSSE();
   stopTimer();
   if (metricsTimer) clearInterval(metricsTimer);
-  if (cpuInstance) cpuInstance.dispose();
-  if (memInstance) memInstance.dispose();
-  if (diskInstance) diskInstance.dispose();
+  if (statusTimer) clearInterval(statusTimer);
+  if (cpuInstance) { cpuInstance.dispose(); cpuInstance = null; }
+  if (memInstance) { memInstance.dispose(); memInstance = null; }
+  if (diskInstance) { diskInstance.dispose(); diskInstance = null; }
   window.removeEventListener("resize", resizeCharts);
 });
 </script>
 
-<style scoped>
-/* =============================================
-   Design System — SaaS级别品牌视觉
-   ============================================= */
-.cw-root {
-  --brand: #2563eb;
-  --brand-light: #eff6ff;
-  --brand-soft: #dbeafe;
-  --surface: #ffffff;
-  --surface-alt: #f8fafc;
-  --border: #e2e8f0;
-  --border-light: #f1f5f9;
-  --text: #0f172a;
-  --text-secondary: #64748b;
-  --text-muted: #94a3b8;
-  --success: #22c55e;
-  --warning: #f59e0b;
-  --danger: #ef4444;
-  --radius-sm: 6px;
-  --radius: 10px;
-  --radius-lg: 14px;
-  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.03);
-  --shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04), 0 1px 2px -1px rgba(0, 0, 0, 0.03);
-  --shadow-md:
-    0 4px 6px -1px rgba(0, 0, 0, 0.04), 0 2px 4px -2px rgba(0, 0, 0, 0.03);
-  --shadow-lg:
-    0 10px 15px -3px rgba(0, 0, 0, 0.05), 0 4px 6px -4px rgba(0, 0, 0, 0.03);
-  --transition: 150ms cubic-bezier(0.4, 0, 0.2, 1);
-  display: flex;
-  height: 100%;
-  background: var(--surface-alt);
-  color: var(--text);
-  font-family:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
-    Arial, "Noto Sans SC", sans-serif;
-  overflow: hidden;
-  -webkit-font-smoothing: antialiased;
-}
-
-/* ===== 左侧栏 ===== */
-.cw-sidebar {
-  width: 260px;
-  min-width: 260px;
-  background: var(--surface);
-  border-right: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  z-index: 10;
-}
-
-.sidebar-head {
-  padding: 16px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-bottom: 1px solid var(--border-light);
-}
-
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-.brand-icon {
-  width: 26px;
-  height: 26px;
-  color: var(--brand);
-}
-.brand-text {
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: -0.3px;
-  color: var(--text);
-}
-
-.btn-new-session {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 6px 12px;
-  border-radius: var(--radius-sm);
-  border: none;
-  background: var(--brand);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background var(--transition);
-}
-.btn-new-session:hover {
-  background: #1d4ed8;
-}
-.btn-new-session .el-icon {
-  width: 15px;
-  height: 15px;
-}
-
-.sidebar-search {
-  margin: 10px 12px 0;
-  position: relative;
-  display: flex;
-  align-items: center;
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  transition: border-color var(--transition);
-}
-.sidebar-search:focus-within {
-  border-color: var(--brand);
-  box-shadow: 0 0 0 3px var(--brand-soft);
-}
-.search-icon {
-  width: 15px;
-  height: 15px;
-  color: var(--text-muted);
-  margin: 0 8px;
-  flex-shrink: 0;
-}
-.sidebar-search input {
-  flex: 1;
-  border: none;
-  background: transparent;
-  padding: 9px 0;
-  font-size: 13px;
-  color: var(--text);
-  outline: none;
-}
-.sidebar-search input::placeholder {
-  color: var(--text-muted);
-}
-.search-clear {
-  border: none;
-  background: none;
-  padding: 4px 8px;
-  cursor: pointer;
-  color: var(--text-muted);
-}
-.search-clear .el-icon {
-  width: 14px;
-  height: 14px;
-}
-
-.session-list {
-  flex: 1;
-  overflow-y: auto;
-  padding: 4px 8px;
-}
-.list-label {
-  padding: 12px 10px 8px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-.session-card {
-  padding: 10px 12px;
-  margin: 2px 0;
-  border-radius: var(--radius);
-  cursor: pointer;
-  transition: all var(--transition);
-  border: 1px solid transparent;
-}
-.session-card:hover {
-  background: var(--surface-alt);
-  border-color: var(--border);
-}
-.session-card.active {
-  background: var(--brand-light);
-  border-color: var(--brand-soft);
-}
-.sc-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.sc-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
-  line-height: 1.4;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 180px;
-}
-.sc-delete {
-  border: none;
-  background: none;
-  padding: 2px;
-  cursor: pointer;
-  color: var(--text-muted);
-  opacity: 0;
-  transition: opacity var(--transition);
-  border-radius: 4px;
-}
-.sc-delete .el-icon {
-  width: 14px;
-  height: 14px;
-}
-.session-card:hover .sc-delete {
-  opacity: 1;
-}
-.sc-delete:hover {
-  color: var(--danger);
-  background: #fef2f2;
-}
-.sc-actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  opacity: 0;
-  transition: opacity var(--transition);
-}
-.session-card:hover .sc-actions {
-  opacity: 1;
-}
-.sc-rename {
-  border: none;
-  background: none;
-  padding: 2px;
-  cursor: pointer;
-  color: var(--text-muted);
-  border-radius: 4px;
-}
-.sc-rename:hover {
-  color: var(--brand);
-  background: var(--brand-light);
-}
-.sc-rename .el-icon {
-  width: 13px;
-  height: 13px;
-}
-.sc-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 5px;
-}
-.sc-status {
-  font-size: 11px;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.sc-status::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  display: inline-block;
-}
-.sc-status.success::before {
-  background: var(--success);
-}
-.sc-status.failed::before {
-  background: var(--danger);
-}
-.sc-status.running::before {
-  background: #3b82f6;
-  animation: pulse-dot 1.5s ease-in-out infinite;
-}
-@keyframes pulse-dot {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.4;
-  }
-}
-.sc-time {
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-.load-more {
-  text-align: center;
-  padding: 12px;
-  font-size: 12px;
-  color: var(--brand);
-  cursor: pointer;
-}
-.load-more:hover {
-  color: #1d4ed8;
-}
-
-.sidebar-footer {
-  padding: 8px 12px;
-  border-top: 1px solid var(--border-light);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.sf-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 8px;
-  font-size: 12px;
-  color: var(--text-secondary);
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-}
-.sf-item:hover {
-  background: var(--surface-alt);
-  color: var(--text);
-}
-.sf-item.active {
-  background: var(--brand-light);
-  color: var(--brand);
-  font-weight: 600;
-}
-.sf-item .el-icon {
-  width: 15px;
-  height: 15px;
-}
-
-/* ===== 中间主区 ===== */
-.cw-main {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  background: var(--surface);
-}
-
-.main-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 24px;
-  border-bottom: 1px solid var(--border-light);
-  background: var(--surface);
-  flex-shrink: 0;
-}
-.mh-left {
-  min-width: 0;
-}
-.mh-title {
-  font-size: 18px;
-  font-weight: 700;
-  margin: 0;
-  color: var(--text);
-  line-height: 1.3;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-/* 主窗口标题栏"正在生成中"闪烁标签 */
-.mh-generating-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 500;
-  color: #3b82f6;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  padding: 2px 10px;
-  border-radius: 12px;
-  white-space: nowrap;
-}
-/* 侧边栏"生成中"标签 */
-.sc-generating-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 10px;
-  font-weight: 600;
-  color: #3b82f6;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  padding: 1px 7px;
-  border-radius: 10px;
-  white-space: nowrap;
-  margin-right: 4px;
-}
-/* 闪烁圆环 */
-.gen-ring {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #3b82f6;
-  display: inline-block;
-  animation: gen-pulse 1.2s ease-in-out infinite;
-}
-@keyframes gen-pulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.4; transform: scale(1.3); }
-}
-/* 侧边栏正在生成的会话卡片高亮 */
-.session-card.generating {
-  border-color: #bfdbfe;
-  background: #f8faff;
-}
-.session-card.generating:hover {
-  background: #eff6ff;
-}
-.session-card.generating.active {
-  background: var(--brand-light);
-  border-color: #93c5fd;
-}
-.mh-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 3px;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-.mh-badge {
-  font-family: "SF Mono", Monaco, monospace;
-  background: var(--surface-alt);
-  padding: 1px 7px;
-  border-radius: 4px;
-  font-size: 11px;
-}
-.mh-sep {
-  opacity: 0.5;
-}
-.mh-right {
-  display: flex;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.btn-action {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 7px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all var(--transition);
-}
-.btn-action:hover {
-  background: var(--surface-alt);
-  border-color: #cbd5e1;
-}
-.btn-action .el-icon {
-  width: 15px;
-  height: 15px;
-}
-.btn-action.danger {
-  color: var(--danger);
-  border-color: #fecaca;
-}
-.btn-action.danger:hover {
-  background: #fef2f2;
-}
-.btn-action.warning {
-  color: #d97706;
-  border-color: #fde68a;
-}
-.btn-action.warning:hover {
-  background: #fffbeb;
-}
-
-/* 消息区 */
-.msg-area {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 24px;
-  max-height: 455px;
-}
-.msg-area-inner {
-  max-width: 860px;
-  margin: 0 auto;
-  width: 100%;
-}
-
-/* 空状态 */
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  flex: 1;
-  padding: 40px 20px;
-}
-.empty-visual {
-  margin-bottom: 24px;
-}
-.empty-orbit {
-  position: relative;
-  width: 100px;
-  height: 100px;
-}
-.orbit-ring {
-  position: absolute;
-  border-radius: 50%;
-  border: 1.5px solid var(--border);
-  inset: 0;
-  animation: orbit-spin 8s linear infinite;
-}
-.orbit-ring.r2 {
-  inset: 12px;
-  animation-duration: 6s;
-  animation-direction: reverse;
-  border-color: #bfdbfe;
-}
-.orbit-ring.r3 {
-  inset: 24px;
-  animation-duration: 4s;
-  border-color: #93c5fd;
-}
-.orbit-core {
-  position: absolute;
-  inset: 32px;
-  border-radius: 50%;
-  background: var(--brand);
-  box-shadow: 0 0 20px rgba(37, 99, 235, 0.3);
-}
-@keyframes orbit-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-.empty-state h2 {
-  font-size: 22px;
-  font-weight: 700;
-  margin: 0 0 8px;
-  color: var(--text);
-}
-.empty-desc {
-  font-size: 14px;
-  color: var(--text-secondary);
-  margin: 0 0 28px;
-}
-.empty-prompts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  max-width: 600px;
-  justify-content: center;
-}
-.prompt-chip {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 16px;
-  border-radius: 20px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text-secondary);
-  font-size: 13px;
-  cursor: pointer;
-  transition: all var(--transition);
-}
-.prompt-chip .el-icon {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-}
-.prompt-chip:hover {
-  border-color: var(--brand);
-  color: var(--brand);
-  background: var(--brand-light);
-}
-
-/* 消息行 */
-.msg-row {
-  display: flex;
-  gap: 12px;
-  max-width: 800px;
-  margin-bottom: 20px;
-  animation: msg-in 0.2s ease;
-}
-@keyframes msg-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-.msg-user {
-  align-self: flex-end;
-  flex-direction: row-reverse;
-}
-.msg-avatar {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-}
-.msg-avatar .el-icon {
-  width: 17px;
-  height: 17px;
-  color: var(--text-muted);
-}
-.msg-user .msg-avatar {
-  background: var(--brand-light);
-  border-color: var(--brand-soft);
-}
-.msg-user .msg-avatar .el-icon {
-  color: var(--brand);
-}
-.msg-body {
-  max-width: 100%;
-  min-width: 0;
-}
-.msg-sender {
-  font-size: 12px;
-  color: var(--text-muted);
-  margin-bottom: 4px;
-  padding: 0 2px;
-}
-.msg-user .msg-sender {
-  text-align: right;
-}
-.msg-bubble {
-  background: var(--surface-alt);
-  border: 1px solid var(--border-light);
-  padding: 12px 16px;
-  border-radius: var(--radius-lg);
-  font-size: 14px;
-  line-height: 1.65;
-  color: var(--text);
-  word-break: break-word;
-  white-space: pre-wrap;
-}
-.msg-user .msg-bubble {
-  background: var(--brand);
-  color: #fff;
-  border-color: var(--brand);
-}
-.msg-bubble.streaming {
-  border-color: var(--brand-soft);
-}
-.cursor {
-  animation: blink 1s step-end infinite;
-  color: var(--brand);
-}
-@keyframes blink {
-  50% {
-    opacity: 0;
-  }
-}
-.msg-time {
-  font-size: 11px;
-  color: var(--text-muted);
-  margin-top: 4px;
-  padding: 0 2px;
-}
-
-/* 内联计划 */
-.inline-plan {
-  margin-top: 12px;
-  background: #fff;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  overflow: hidden;
-}
-.ip-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  background: #f8fafc;
-  font-size: 13px;
-  font-weight: 600;
-  border-bottom: 1px solid var(--border);
-}
-.ip-dot {
-  width: 3px;
-  height: 16px;
-  background: var(--success);
-  border-radius: 2px;
-}
-.ip-dot.blue {
-  background: var(--brand);
-}
-.ip-step {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 14px;
-  border-bottom: 1px solid var(--border-light);
-  font-size: 13px;
-}
-.ip-step:last-child {
-  border-bottom: none;
-}
-.ip-step-dot {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  font-weight: 700;
-  border: 1.5px solid var(--border);
-  color: var(--text-muted);
-  flex-shrink: 0;
-}
-.ip-step-dot.done {
-  background: var(--success);
-  border-color: var(--success);
-  color: #fff;
-}
-.ip-step-dot.running {
-  border-color: #3b82f6;
-  color: #3b82f6;
-  animation: pulse-dot 1.5s ease-in-out infinite;
-}
-.ip-step-title {
-  flex: 1;
-  min-width: 0;
-}
-.ip-cmd {
-  font-family: "SF Mono", Monaco, monospace;
-  font-size: 11px;
-  background: #f1f5f9;
-  padding: 2px 6px;
-  border-radius: 4px;
-  color: #475569;
-}
-.ip-step-status {
-  font-size: 11px;
-  color: var(--text-muted);
-  flex-shrink: 0;
-}
-
-.inline-table-wrap {
-  margin-top: 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  overflow: hidden;
-}
-.inline-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-.inline-table th {
-  text-align: left;
-  padding: 8px 10px;
-  background: #f8fafc;
-  font-weight: 600;
-  border-bottom: 1px solid var(--border);
-  color: var(--text-secondary);
-  font-size: 11px;
-  text-transform: uppercase;
-}
-.inline-table td {
-  padding: 7px 10px;
-  border-bottom: 1px solid var(--border-light);
-}
-.inline-table tr:last-child td {
-  border-bottom: none;
-}
-
-/* 思考卡片 */
-.think-card {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: var(--radius-lg);
-  padding: 16px;
-  min-width: 360px;
-}
-.think-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 14px;
-  font-size: 14px;
-  font-weight: 600;
-}
-.think-spinner {
-  width: 16px;
-  height: 16px;
-  border: 2px solid var(--border);
-  border-top-color: var(--brand);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-.think-timer {
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--text-muted);
-  font-weight: 400;
-}
-.think-chevron {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-  transition: transform 0.2s ease;
-}
-.think-chevron.open {
-  transform: rotate(180deg);
-}
-.think-card.completed {
-  opacity: 0.92;
-}
-.think-card.completed .think-head:hover {
-  color: var(--text);
-}
-
-.think-steps {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.ts-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 4px;
-  border-radius: var(--radius-sm);
-  font-size: 13px;
-}
-.ts-row.active {
-  background: #eff6ff;
-}
-.ts-row.done {
-  color: var(--text-secondary);
-}
-.ts-row.failed {
-  color: var(--danger);
-}
-.ts-indicator {
-  width: 18px;
-  height: 18px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.ts-indicator .el-icon {
-  width: 14px;
-  height: 14px;
-}
-.ts-spinner-sm {
-  width: 12px;
-  height: 12px;
-  border: 2px solid #bfdbfe;
-  border-top-color: #3b82f6;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-.ts-dot-pending {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--border);
-}
-.ts-label {
-  font-weight: 500;
-}
-.ts-detail {
-  font-size: 11px;
-  color: var(--text-muted);
-  margin-left: auto;
-}
-.ev-card {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 4px 5px 26px;
-  font-size: 12px;
-}
-.ev-badge {
-  font-size: 10px;
-  font-weight: 600;
-  padding: 1px 6px;
-  border-radius: 4px;
-  flex-shrink: 0;
-  background: #dbeafe;
-  color: #1e40af;
-}
-.ev-badge.type-tot {
-  background: #faf5ff;
-  color: #7c3aed;
-}
-.ev-badge.type-safety {
-  background: #fef2f2;
-  color: #dc2626;
-}
-.ev-badge.type-replan {
-  background: #fffbeb;
-  color: #d97706;
-}
-.ev-card.replan {
-  background: #fffbeb;
-}
-.ev-text {
-  color: #4b5563;
-  line-height: 1.4;
-}
-
-/* 嵌入消息的思维链 */
-.think-inline {
-  border: 1px solid #e5e7eb;
-  border-radius: var(--radius);
-  padding: 8px 12px;
-  margin-bottom: 8px;
-  background: #fafafa;
-}
-.think-inline .think-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.think-inline .think-steps {
-  padding-top: 8px;
-}
-.think-inline .ts-row {
-  padding-left: 0;
-}
-.think-inline .ev-card {
-  padding-left: 20px;
-}
-.ts-dot-green {
-  width: 12px;
-  height: 12px;
-  flex-shrink: 0;
-}
-
-/* 输入区 */
-.composer {
-  padding: 0 24px 16px;
-  flex-shrink: 0;
-}
-.composer-inner {
-  border: 1.5px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  transition: border-color var(--transition);
-  box-shadow: var(--shadow-sm);
-}
-.composer-inner:focus-within {
-  border-color: var(--brand);
-  box-shadow: 0 0 0 3px var(--brand-soft);
-}
-.composer-input {
-  width: 100%;
-  border: none;
-  outline: none;
-  resize: none;
-  padding: 14px 16px 8px;
-  font-size: 14px;
-  font-family: inherit;
-  color: var(--text);
-  background: transparent;
-  line-height: 1.6;
-}
-.composer-input::placeholder {
-  color: var(--text-muted);
-}
-.composer-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 10px;
-  border-top: 1px solid var(--border-light);
-}
-.cb-left {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.cb-select {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 10px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  font-size: 12px;
-  color: var(--text-secondary);
-  cursor: pointer;
-  background: var(--surface);
-  transition: all var(--transition);
-  user-select: none;
-}
-.cb-select:hover {
-  border-color: #cbd5e1;
-  background: var(--surface-alt);
-}
-.cb-select .el-icon {
-  width: 13px;
-  height: 13px;
-}
-.chevron {
-  width: 12px !important;
-  height: 12px !important;
-  color: var(--text-muted);
-}
-
-.cb-dropdown {
-  position: absolute;
-  bottom: calc(100% + 4px);
-  left: 0;
-  min-width: 180px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-lg);
-  z-index: 100;
-  padding: 4px;
-  animation: drop-in 0.12s ease;
-}
-@keyframes drop-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-.cb-drop-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 7px 10px;
-  border-radius: var(--radius-sm);
-  font-size: 13px;
-  cursor: pointer;
-}
-.cb-drop-item:hover {
-  background: var(--surface-alt);
-}
-.dot-sm {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-}
-.dot-online {
-  background: var(--success);
-}
-.dot-offline {
-  background: var(--text-muted);
-}
-
-.cb-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  cursor: pointer;
-  transition: all var(--transition);
-}
-.cb-btn .el-icon {
-  width: 15px;
-  height: 15px;
-  color: var(--text-secondary);
-}
-.cb-btn:hover {
-  background: var(--surface-alt);
-}
-.cb-btn.active {
-  background: var(--brand-light);
-  border-color: var(--brand);
-}
-.cb-btn.active .el-icon {
-  color: var(--brand);
-}
-
-.btn-send {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  border: none;
-  background: var(--brand);
-  color: #fff;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all var(--transition);
-}
-.btn-send .el-icon {
-  width: 17px;
-  height: 17px;
-}
-.btn-send:hover {
-  background: #1d4ed8;
-  transform: scale(1.05);
-}
-.btn-send:disabled {
-  background: #94a3b8;
-  cursor: not-allowed;
-  transform: none;
-}
-.btn-send:disabled:hover {
-  transform: none;
-}
-
-/* ===== 右侧面板 ===== */
-.cw-right {
-  width: 280px;
-  min-width: 280px;
-  background: var(--surface);
-  border-left: 1px solid var(--border);
-  overflow-y: auto;
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 12px;
-  transition:
-    width 0.25s ease,
-    min-width 0.25s ease;
-}
-.cw-right.collapsed {
-  width: 36px;
-  min-width: 36px;
-  padding: 12px 4px;
-  overflow: hidden;
-}
-.right-toggle {
-  position: absolute;
-  top: 14px;
-  left: -28px;
-  z-index: 20;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-secondary);
-  transition: all var(--transition);
-}
-.right-toggle:hover {
-  background: var(--surface-alt);
-  color: var(--text);
-}
-.right-toggle .el-icon {
-  width: 14px;
-  height: 14px;
-}
-
-.rp-card {
-  background: var(--surface);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius);
-  padding: 14px;
-}
-.rp-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 13px;
-  font-weight: 700;
-  margin-bottom: 10px;
-}
-.rp-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-}
-.rp-dot.online {
-  background: var(--success);
-}
-.rp-dot.offline {
-  background: var(--text-muted);
-}
-
-.rp-node-info {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.rp-node-name {
-  font-size: 15px;
-  font-weight: 700;
-}
-.rp-node-row {
-  display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.rp-empty {
-  color: var(--text-muted);
-  font-size: 13px;
-  text-align: center;
-  padding: 12px 0;
-}
-
-.rp-refresh {
-  border: none;
-  background: none;
-  cursor: pointer;
-  padding: 2px;
-  color: var(--text-muted);
-  border-radius: 4px;
-}
-.rp-refresh:hover {
-  color: var(--text);
-  background: var(--surface-alt);
-}
-.rp-refresh .el-icon {
-  width: 14px;
-  height: 14px;
-}
-
-.rp-metrics {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.rm-item {
-}
-.rm-top {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 4px;
-  font-size: 12px;
-}
-.rm-label {
-  color: var(--text-secondary);
-  font-weight: 500;
-}
-.rm-val {
-  font-weight: 700;
-}
-.rm-bar {
-  height: 4px;
-  background: #f1f5f9;
-  border-radius: 2px;
-  overflow: hidden;
-}
-.rm-bar span {
-  display: block;
-  height: 100%;
-  border-radius: 2px;
-  transition: width 0.4s ease;
-}
-.rm-chart {
-  height: 36px;
-  margin-top: 4px;
-}
-.rm-footer {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border-light);
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-.rp-quicks {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-}
-.rp-quicks button {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 5px;
-  padding: 10px 6px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-light);
-  background: var(--surface);
-  cursor: pointer;
-  font-size: 11px;
-  color: var(--text-secondary);
-  transition: all var(--transition);
-}
-.rp-quicks button:hover {
-  background: var(--surface-alt);
-  border-color: var(--border);
-}
-.rp-quicks button .el-icon {
-  width: 20px;
-  height: 20px;
-}
-
-/* ── 审批交互卡片（对话内嵌）── */
-.approval-inline-card {
-  display: flex;
-  gap: 14px;
-  align-items: flex-start;
-  padding: 18px 20px;
-  margin: 12px 0;
-  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
-  border: 1.5px solid #fde68a;
-  border-radius: 14px;
-  animation: approvalSlideIn .35s ease;
-}
-@keyframes approvalSlideIn {
-  from { opacity: 0; transform: translateY(-8px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-.aic-icon {
-  font-size: 28px;
-  flex-shrink: 0;
-  margin-top: 2px;
-}
-.aic-body { flex: 1; }
-.aic-title {
-  font-size: 15px;
-  font-weight: 700;
-  color: #92400e;
-  margin-bottom: 6px;
-}
-.aic-plan {
-  font-size: 14px;
-  color: #78350f;
-  font-weight: 500;
-}
-.aic-plan-detail {
-  font-size: 12px;
-  color: #a16207;
-  margin-top: 4px;
-  line-height: 1.5;
-  max-height: 80px;
-  overflow-y: auto;
-}
-.aic-actions {
-  display: flex;
-  gap: 10px;
-  margin-top: 14px;
-}
-.aic-btn {
-  flex: 1;
-  padding: 10px 0;
-  border: none;
-  border-radius: 8px;
-  font-weight: 600;
-  font-size: 14px;
-  cursor: pointer;
-  transition: all .2s;
-}
-.aic-approve {
-  background: #10b981;
-  color: #fff;
-}
-.aic-approve:hover {
-  background: #059669;
-  transform: translateY(-1px);
-  box-shadow: 0 2px 8px rgba(16,185,129,.3);
-}
-.aic-reject {
-  background: #ef4444;
-  color: #fff;
-}
-.aic-reject:hover {
-  background: #dc2626;
-  transform: translateY(-1px);
-  box-shadow: 0 2px 8px rgba(239,68,68,.3);
-}
-
-/* markdown 渲染内容样式 */
-.markdown-body {
-  line-height: 1.55;
-  word-break: break-word;
-  white-space: normal;
-}
-.markdown-body h1, .markdown-body h2, .markdown-body h3, .markdown-body h4 {
-  margin: 10px 0 6px;
-  font-weight: 600;
-  line-height: 1.35;
-}
-.markdown-body h1 { font-size: 1.2em; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; }
-.markdown-body h2 { font-size: 1.1em; }
-.markdown-body h3 { font-size: 1.02em; }
-.markdown-body h4 { font-size: 1em; }
-.markdown-body p { margin: 4px 0; }
-.markdown-body ul, .markdown-body ol { padding-left: 18px; margin: 4px 0; }
-.markdown-body li { margin: 1px 0; }
-.markdown-body strong { font-weight: 600; }
-.markdown-body table {
-  display: table !important;
-  border-collapse: collapse !important;
-  width: 100% !important;
-  margin: 8px 0;
-  font-size: 13px;
-  line-height: 1.4;
-  word-break: normal;
-  white-space: normal;
-  border: 1px solid #d1d5db !important;
-}
-.markdown-body thead { display: table-header-group !important; }
-.markdown-body tbody { display: table-row-group !important; }
-.markdown-body tr { display: table-row !important; border-bottom: 1px solid #d1d5db !important; }
-.markdown-body th, .markdown-body td {
-  display: table-cell !important;
-  border: 1px solid #d1d5db !important;
-  padding: 5px 8px;
-  text-align: left;
-  word-break: normal;
-  white-space: normal;
-}
-.markdown-body th {
-  background: #f3f4f6 !important;
-  font-weight: 600;
-}
-.markdown-body tr:last-child td {
-  border-bottom: none !important;
-}
-.markdown-body code {
-  background: #f1f5f9;
-  padding: 1px 4px;
-  border-radius: 3px;
-  font-size: 12.5px;
-  font-family: "Cascadia Code", "Fira Code", monospace;
-}
-.markdown-body pre {
-  background: #1e293b;
-  color: #e2e8f0;
-  padding: 10px 14px;
-  border-radius: 6px;
-  overflow-x: auto;
-  margin: 8px 0;
-  font-size: 13px;
-  line-height: 1.45;
-  white-space: pre;
-}
-.markdown-body pre code {
-  background: transparent;
-  padding: 0;
-  color: inherit;
-  font-size: inherit;
-}
-.markdown-body blockquote {
-  border-left: 3px solid #94a3b8;
-  padding: 2px 10px;
-  margin: 6px 0;
-  color: #64748b;
-  background: #f8fafc;
-}
-.markdown-body hr {
-  border: none;
-  border-top: 1px solid #e2e8f0;
-  margin: 10px 0;
-}
-.markdown-body a {
-  color: var(--primary, #3b82f6);
-  text-decoration: underline;
-}
-
-/* ===== 多智能体并行执行面板 ===== */
-.parallel-progress {
-  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-  border-radius: var(--radius);
-  padding: 14px 16px;
-  margin-bottom: 8px;
-}
-.pp-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-.pp-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: #cbd5e1;
-}
-.pp-count {
-  font-size: 12px;
-  color: #64748b;
-  background: rgba(255,255,255,0.08);
-  padding: 2px 8px;
-  border-radius: 10px;
-}
-.pp-tasks {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.pp-task {
-  background: rgba(255,255,255,0.06);
-  border-radius: 8px;
-  padding: 10px 12px;
-  border-left: 3px solid transparent;
-}
-.pp-task.running {
-  border-left-color: #3b82f6;
-}
-.pp-task.completed {
-  border-left-color: #22c55e;
-  background: rgba(34, 197, 94, 0.1);
-}
-.pp-task.failed {
-  border-left-color: #ef4444;
-  background: rgba(239, 68, 68, 0.1);
-}
-.pp-task-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 6px;
-}
-.pp-task-icon {
-  font-size: 16px;
-}
-.pp-task-label {
-  flex: 1;
-  font-size: 13px;
-  color: #e2e8f0;
-}
-.pp-task-status {
-  font-size: 14px;
-}
-.status-spinner-sm {
-  width: 14px;
-  height: 14px;
-  border: 1.5px solid #64748b;
-  border-top-color: #3b82f6;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-.status-check {
-  color: #22c55e;
-  font-weight: 700;
-}
-.status-error {
-  color: #ef4444;
-  font-weight: 700;
-}
-.status-pending {
-  color: #64748b;
-}
-.pp-task-bar {
-  height: 4px;
-  background: rgba(255,255,255,0.1);
-  border-radius: 2px;
-  overflow: hidden;
-}
-.pp-task-progress {
-  height: 100%;
-  background: linear-gradient(90deg, #3b82f6, #60a5fa);
-  border-radius: 2px;
-  transition: width 0.3s ease;
-}
-.pp-task-time {
-  font-size: 11px;
-  color: #64748b;
-  margin-top: 4px;
-}
-
-/* ===== 智能体状态卡片 ===== */
-.agent-status-card {
-  background: linear-gradient(135deg, #fef3c7 0%, #fde68a 100%);
-  border: none;
-}
-.agent-status-card .rp-head {
-  color: #92400e;
-}
-.agent-status-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  margin-top: 12px;
-}
-.status-item {
-  text-align: center;
-  padding: 10px 6px;
-  background: rgba(255,255,255,0.6);
-  border-radius: 8px;
-}
-.status-item.idle { opacity: 0.7; }
-.status-item.running, .status-item.scanning { opacity: 1; }
-.status-icon {
-  font-size: 20px;
-  display: block;
-  margin-bottom: 4px;
-}
-.status-label {
-  font-size: 11px;
-  color: #92400e;
-  display: block;
-}
-.status-value {
-  font-size: 12px;
-  font-weight: 600;
-  color: #78350f;
-  display: block;
-  margin-top: 2px;
-}
-.anomaly-alert {
-  margin-top: 12px;
-  padding: 10px;
-  background: rgba(239, 68, 68, 0.1);
-  border-radius: 6px;
-}
-.alert-title {
-  font-size: 12px;
-  font-weight: 600;
-  color: #dc2626;
-  margin-bottom: 8px;
-}
-
-/* ===== 主动监测卡片 ===== */
-.proactive-card {
-  background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
-  border: none;
-}
-.proactive-card .rp-head {
-  color: #065f46;
-}
-.proactive-switch {
-  position: relative;
-  display: inline-block;
-  width: 40px;
-  height: 22px;
-  cursor: pointer;
-}
-.proactive-switch input {
-  opacity: 0;
-  width: 0;
-  height: 0;
-}
-.switch-track {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: #94a3b8;
-  border-radius: 11px;
-  transition: background var(--transition);
-}
-.switch-track::before {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 18px;
-  height: 18px;
-  background: white;
-  border-radius: 50%;
-  transition: transform var(--transition);
-}
-.proactive-switch input:checked + .switch-track {
-  background: #22c55e;
-}
-.proactive-switch input:checked + .switch-track::before {
-  transform: translateX(18px);
-}
-.proactive-active {
-  margin-top: 10px;
-  padding: 10px;
-  background: rgba(34, 197, 94, 0.1);
-  border-radius: 6px;
-}
-.active-indicator {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  background: #22c55e;
-  border-radius: 50%;
-  animation: pulse 1.5s ease-in-out infinite;
-}
-@keyframes pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.5; }
-}
-.proactive-active span {
-  font-size: 12px;
-  color: #065f46;
-  margin-left: 8px;
-}
-.proactive-inactive {
-  margin-top: 10px;
-  font-size: 12px;
-  color: #64748b;
-}
-
-/* ===== 学习洞察卡片 ===== */
-.learning-card {
-  background: linear-gradient(135deg, #ede9fe 0%, #ddd6fe 100%);
-  border: none;
-}
-.learning-card .rp-head {
-  color: #5b21b6;
-}
-.insight-item {
-  padding: 10px;
-  background: rgba(255,255,255,0.6);
-  border-radius: 6px;
-  margin-bottom: 8px;
-}
-.insight-item:last-child {
-  margin-bottom: 0;
-}
-.insight-badge {
-  display: inline-block;
-  font-size: 10px;
-  font-weight: 600;
-  padding: 2px 6px;
-  background: rgba(99, 102, 241, 0.2);
-  color: #5b21b6;
-  border-radius: 4px;
-  margin-bottom: 4px;
-}
-.insight-text {
-  font-size: 12px;
-  color: #3f3f46;
-  display: block;
-}
-.insight-confidence {
-  font-size: 11px;
-  color: #64748b;
-  margin-top: 4px;
-}
-
-/* ===== 沙箱状态卡片 ===== */
-.sandbox-card {
-  background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%);
-  border: none;
-}
-.sandbox-card .rp-head {
-  color: #0369a1;
-}
-.sandbox-info {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 8px;
-}
-.sandbox-row {
-  display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-  color: #334155;
-}
-.sandbox-row span:first-child {
-  color: #64748b;
-}
-
-/* 引用相关样式 */
-.citation-foot {
-  margin-top: 8px;
-  padding: 8px 12px;
-  background: #f0f4ff;
-  border-radius: 8px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-.cit-label {
-  font-size: 12px;
-  color: #697791;
-  margin-right: 4px;
-}
-.cit-badge {
-  display: inline-block;
-  padding: 2px 10px;
-  background: #1677ff;
-  color: #fff;
-  border-radius: 12px;
-  font-size: 12px;
-  cursor: pointer;
-  transition: all .2s;
-}
-.cit-badge:hover {
-  background: #0958d9;
-  transform: translateY(-1px);
-}
-:deep(.md-citation) {
-  display: inline-block;
-  background: #e6f4ff;
-  color: #1677ff;
-  border: 1px solid #91caff;
-  border-radius: 3px;
-  padding: 0 3px;
-  font-size: .85em;
-  font-weight: 600;
-  cursor: pointer;
-  margin: 0 1px;
-}
-:deep(.md-citation:hover) {
-  background: #1677ff;
-  color: #fff;
-}
-.citation-detail .cit-meta {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 8px;
-}
-.citation-detail .cit-index {
-  background: #1677ff;
-  color: #fff;
-  padding: 2px 10px;
-  border-radius: 16px;
-  font-weight: 600;
-  font-size: 14px;
-}
-.citation-detail .cit-score {
-  color: #52c41a;
-  font-weight: 600;
-}
-.citation-detail .cit-doc {
-  font-size: 15px;
-  font-weight: 600;
-  color: #0f1f3d;
-  margin-bottom: 4px;
-}
-.citation-detail .cit-section {
-  font-size: 12px;
-  color: #697791;
-}
-.citation-detail .cit-content {
-  font-size: 13px;
-  line-height: 1.7;
-  color: #334155;
-  white-space: pre-wrap;
-}
+<style scoped lang="scss" src="./ChatWorkspace.scss">
 </style>

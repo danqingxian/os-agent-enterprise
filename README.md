@@ -1,76 +1,57 @@
-# 智能运维 Agent 商业级完整项目
+# AegisOS · 智能运维 Agent
 
-本项目严格按《智能运维 Agent 功能需求文档（终稿版）》落地，采用 Vue 3 + TypeScript + Element Plus、Spring Boot、MCP-like Tool Registry、Safety Gateway、审批闭环、Agent Run 状态机、Java OS Tool Executor、openGauss/MySQL、Redis、Chroma/Milvus 适配层的 B/S 架构。
+面向麒麟操作系统的智能运维平台。运维人员可以用自然语言发起巡检，查看每一步调用的工具和返回的证据，并在执行变更前核对操作对象。
+
+例如，输入「查看磁盘空间使用率」后，可以在工作台查看分区占用和大文件清单。若接着要求清理某个文件，系统会检查具体路径和工具权限。需要审批的操作会暂停，数据库日志等受保护的目标会被拦截。
+
+[架构说明](docs/ARCHITECTURE.md) · [接口速查](docs/API.md) · [安全说明](docs/SECURITY.md) · [部署指南](docs/DEPLOYMENT.md) · [验收清单](docs/ACCEPTANCE.md)
+
+## 主要功能
+
+- **对话式运维**　支持单智能体、智能路由（ReAct）和多智能体协作。工作台通过 SSE 展示计划、执行进度和工具结果。
+- **系统巡检**　查询磁盘、进程、端口、日志和服务状态，支持定位文件、追踪文件占用进程。
+- **审批与审计**　按工具和参数判断风险。需审批的变更绑定任务、工具及参数，执行器校验一次性票据。任务结束后可导出 Markdown 报告。
+- **知识库**　支持文档解析、分块和检索，融合 MySQL 关键词匹配与 H2 向量检索。
+- **MCP 接口**　外部客户端可通过 `POST /api/v1/mcp` 发现工具并发起只读调用。需要变更时从工作台发起审批。
 
 ## 目录
 
 ```text
 os-agent-enterprise/
-├── backend/                 # Spring Boot 控制平面：认证、权限、Agent 编排、安全、审批、审计、知识库、报表
-├── executor/                # Java OS Tool Executor：受限账户执行结构化 ToolCall，禁止 shell 拼接
-├── frontend/                # Vue 3 + TS + Element Plus 商业控制台
-├── db/                      # openGauss/MySQL 兼容建表、种子数据、策略/工具初始化
-├── deploy/                  # 麒麟 V11 + LoongArch 部署文件、systemd、nginx、sudoers、env、podman-compose
-├── scripts/                 # 构建、启动、冒烟验证、安全回归脚本
-├── docs/                    # 架构、接口、安全、验收、运维手册
-└── tests/                   # Postman、JUnit、前端 E2E、安全用例说明
+├── backend/     # Spring Boot 控制面、Agent 编排、策略与 Flyway 迁移
+├── executor/    # Java 执行器、工具实现与票据校验
+├── frontend/    # Vue 3、TypeScript、Element Plus 控制台
+├── deploy/      # MySQL、Redis、Nginx、systemd 与特权动作代理 actiond
+├── scripts/     # 本地配置、构建、启动与健康检查
+├── demo/        # MCP 和权限边界演示
+├── docs/        # 架构、接口、部署与验收文档
+├── tests/       # Postman 集合，单元测试在各模块的 src/test 下
+└── db/          # 早期 SQL 参考，首次启动由 Flyway 建表
 ```
 
-## 已实现能力
+## 快速启动
 
-- 用户、角色、权限、JWT 登录、菜单级与动作级权限。
-- 对话式运维工作台：节点选择、模型选择、消息发送、SSE 状态流、计划预览、证据引用、报告导出。
-- Agent Run 全状态机：CREATED、INPUT_CHECKING、COLLECTING_CONTEXT、PLANNING、SAFETY_CHECKING、WAITING_APPROVAL、APPROVED、EXECUTING、VERIFYING、SUCCESS、BLOCKED、FAILED、CANCELLED、TIMEOUT、ROLLBACK_REQUIRED。
-- MCP-like Tool Registry：工具元数据、Schema、风险等级、执行账户、审批策略、dry_run。
-- Safety Gateway：自然语言风险、Prompt Injection、路径越界、敏感路径、危险命令、工具参数、审批策略、输出脱敏。
-- Java OS Tool Executor：固定命令模板 + `ProcessBuilder(List<String>)`，不接收 shell 字符串。
-- 审批中心：高危动作生成审批单，审批后签发一次性 execution_token。
-- 审计追踪：会话、计划、状态转换、工具调用、安全决策、审批、知识库、导出均落库。
-- 知识库/RAG：上传、切块、检索、引用，支持 Chroma/Milvus 适配配置。
-- 部署：Nginx、systemd、sudoers 最小权限账户、环境变量、麒麟 V11/LoongArch 初始化。
-
-## 快速启动（开发演示）
+在 Linux 开发环境中准备 JDK 17、Maven 3.9、Node.js 22 或 24、pnpm 9、Docker Compose v2、Bash、OpenSSL 和 curl。以下命令从仓库根目录执行。
 
 ```bash
-cd os-agent-enterprise
-cp deploy/env/backend.env.example backend/.env
-cp deploy/env/executor.env.example executor/.env
+bash scripts/init-demo.sh
+docker compose --env-file .env -f deploy/podman-compose.yml up -d --wait
 bash scripts/build-all.sh
 bash scripts/start-demo.sh
 ```
 
-首次启动前请在本机配置数据库、JWT 签名密钥、执行器共享密钥和管理员初始密码（INITIAL_ADMIN_PASSWORD）。
+打开 [本地控制台](http://127.0.0.1:5173)，使用 `admin` 和根目录 `.env` 中的 `INITIAL_ADMIN_PASSWORD` 登录。初始化脚本只需执行一次，已有账号的密码不会随重启重置。
 
-## 商业级安全边界
+| 服务 | 本地地址 |
+| --- | --- |
+| 控制台 | `http://127.0.0.1:5173` |
+| 后端 API | `http://127.0.0.1:19090/api/v1` |
+| 执行器 | `http://127.0.0.1:8090` |
 
-1. LLM 不直接执行命令，只能输出结构化意图、计划和 ToolCall JSON。
-2. Safety Gateway 进行规则引擎裁决；LLM 判断只作为辅助。
-3. Executor 不接收 shell 字符串，所有命令均由固定模板和参数数组构造。
-4. 高危动作必须 dry_run + 审批 + 一次性 execution_token。
-5. CRITICAL 默认阻断；禁止删除根目录、系统目录、openGauss WAL/数据目录、递归 chmod/chown 系统目录。
-6. 只保存可审计决策摘要，不保存模型私有隐式推理链。
+未配置模型密钥时，对话使用模拟响应。**执行器仍会访问实际运行环境**，建议在隔离的开发机上从只读巡检开始。按 `Ctrl+C` 停止前端和 Java 服务，数据服务的关闭方式见[部署指南](docs/DEPLOYMENT.md)。
 
-## 生产部署
+## 麒麟与龙芯部署
 
-详见：
+项目面向麒麟高级服务器操作系统 V11 与 LoongArch。部署时，`ops-agent` 负责编排与审批，`agent_ro` 运行普通执行器，`agent_ops` 仅通过 `actiond` 处理获准的特权动作。
 
-- `deploy/kylin/init-kylin.sh`
-- `deploy/systemd/os-agent-backend.service`
-- `deploy/systemd/os-agent-executor.service`
-- `deploy/nginx/os-agent.conf`
-- `deploy/sudoers/os-agent`
-- `docs/DEPLOYMENT.md`
-
-## 重要说明
-
-项目默认提供 Mock LLM 与真实 OpenAI-Compatible 网关两种模式。配置 `LLM_PROVIDER=qwen|deepseek|mock` 即可切换。Executor 默认可在开发机安全运行；生产启用受限账户和 sudoers 白名单。
-
-## 2026-05-30 UI / 架构严格对齐增强
-
-本版本在原项目基础上完成 UI 高保真与架构把控增强：
-
-- 已将需求文档中的架构图、状态图、ER 图和 9 张 UI 设计图归档到 `docs/design-reference/`。
-- 前端已按设计图重构为商业级控制台：深蓝侧栏、顶部状态栏、卡片看板、三栏对话工作台、审批详情、审计趋势、知识库管理、工具/策略管理、系统管理。
-- 新增 `docs/UI_ALIGNMENT.md`：逐页面说明设计图与实现页面的对应关系。
-- 新增 `docs/ARCHITECTURE_ALIGNMENT.md`：说明 B/S 架构图、多智能体状态图、Safety Gateway、Tool Registry、Executor 与项目模块的映射。
-- 原 Spring Boot 后端、Executor、数据库脚本、部署脚本保持兼容；前端页面以接口接入为目标，同时内置演示数据保证 UI 可独立预览。
+参考[最小权限部署与迁移](deploy/LEAST_PRIVILEGE.md)核对账户、服务白名单与系统权限。接入真实模型、配置对象存储或升级旧数据库前，请先阅读[配置与升级说明](docs/DEPLOYMENT.md)。

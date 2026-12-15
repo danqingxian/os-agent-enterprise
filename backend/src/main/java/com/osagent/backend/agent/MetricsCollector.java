@@ -7,6 +7,8 @@ import oshi.software.os.OSFileStore;
 import oshi.software.os.OperatingSystem;
 import org.springframework.stereotype.Service;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import jakarta.annotation.PostConstruct;
 
 import java.io.*;
@@ -21,6 +23,8 @@ import java.util.*;
 @Slf4j
 @Service
 public class MetricsCollector {
+
+    private static final Logger log = LoggerFactory.getLogger(MetricsCollector.class);
 
     // ──────────── OSHI 实例 ────────────
     private SystemInfo systemInfo;

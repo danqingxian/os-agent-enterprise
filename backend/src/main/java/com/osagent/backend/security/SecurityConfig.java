@@ -2,6 +2,7 @@ package com.osagent.backend.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.osagent.backend.common.ApiResponse;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.*;
 import org.springframework.context.annotation.*;
 import org.springframework.http.MediaType;
@@ -24,13 +25,12 @@ public class SecurityConfig {
     @Bean SecurityFilterChain filter(HttpSecurity http) throws Exception {
         ObjectMapper om = new ObjectMapper();
         http.csrf(csrf->csrf.disable()).cors(c->c.configurationSource(cors())).sessionManagement(s->s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-            .authorizeHttpRequests(a->a.requestMatchers(
-                "/auth/login","/actuator/health",
-                "/v3/api-docs/**","/swagger-ui/**","/swagger-ui.html",
-                "/api/v1/agentservice/**","/api/v1/metrics/**","/api/v1/runs/**",
-                "/api/v1/approvals/**","/api/v1/audit/**",
-                "/agent/runs/**"  // SSE 端点：异步分发时 AuthorizationFilter 会重新鉴权，需放行
-            ).permitAll().anyRequest().authenticated())
+            .authorizeHttpRequests(a->a
+                // SSE 首次连接与任务操作均需认证，仅放行容器内部的异步和错误分发。
+                .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
+                .requestMatchers("/auth/login", "/actuator/health",
+                    "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
+                .anyRequest().authenticated())
             .exceptionHandling(e->e
                 .authenticationEntryPoint((req,res,ex)->{if(res.isCommitted()) return; res.setContentType(MediaType.APPLICATION_JSON_VALUE);res.setStatus(401);res.getWriter().write(om.writeValueAsString(ApiResponse.fail("AUTH_401","未登录或token已过期")));})
                 .accessDeniedHandler((req,res,ex)->{if(res.isCommitted()) return; res.setContentType(MediaType.APPLICATION_JSON_VALUE);res.setStatus(403);res.getWriter().write(om.writeValueAsString(ApiResponse.fail("AUTH_403","无权访问")));}))

@@ -4,6 +4,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.beans.factory.annotation.Autowired;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.*;
 
@@ -13,6 +15,8 @@ import java.util.*;
 @Slf4j
 @Repository
 public class MetricsHistoryRepository {
+
+    private static final Logger log = LoggerFactory.getLogger(MetricsHistoryRepository.class);
 
     @Autowired
     private JdbcTemplate jdbc;

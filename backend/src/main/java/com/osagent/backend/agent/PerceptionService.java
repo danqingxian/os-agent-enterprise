@@ -33,6 +33,7 @@ public class PerceptionService {
     private final MetricsCollector metricsCollector;
     private final MetricsHistoryRepository metricsHistory;
     private final IntelligentBaselineService baselineService;
+    private final MetricsSummaryService metricsSummaryService;
 
     /** 本地节点ID */
     @Value("${osagent.local-node-id:local}")
@@ -57,12 +58,14 @@ public class PerceptionService {
     public PerceptionService(Db db, ExecutorClient executor,
             MetricsCollector metricsCollector,
             MetricsHistoryRepository metricsHistory,
-            IntelligentBaselineService baselineService) {
+            IntelligentBaselineService baselineService,
+            MetricsSummaryService metricsSummaryService) {
         this.db = db;
         this.executor = executor;
         this.metricsCollector = metricsCollector;
         this.metricsHistory = metricsHistory;
         this.baselineService = baselineService;
+        this.metricsSummaryService = metricsSummaryService;
     }
 
     @PostConstruct
@@ -232,20 +235,21 @@ public class PerceptionService {
      */
     private void saveMetricsToHistory(String nodeId, Map<String, Object> metrics) {
         try {
+            // 使用批量写入服务，减少数据库IO
             if (metrics.containsKey("cpu")) {
-                metricsHistory.saveMetric(nodeId, "cpu", (Map<String, Object>) metrics.get("cpu"));
+                metricsSummaryService.addMetric(nodeId, "cpu", (Map<String, Object>) metrics.get("cpu"));
             }
             if (metrics.containsKey("memory")) {
-                metricsHistory.saveMetric(nodeId, "memory", (Map<String, Object>) metrics.get("memory"));
+                metricsSummaryService.addMetric(nodeId, "memory", (Map<String, Object>) metrics.get("memory"));
             }
             if (metrics.containsKey("disk")) {
-                metricsHistory.saveMetric(nodeId, "disk", (Map<String, Object>) metrics.get("disk"));
+                metricsSummaryService.addMetric(nodeId, "disk", (Map<String, Object>) metrics.get("disk"));
             }
             if (metrics.containsKey("network")) {
-                metricsHistory.saveMetric(nodeId, "network", (Map<String, Object>) metrics.get("network"));
+                metricsSummaryService.addMetric(nodeId, "network", (Map<String, Object>) metrics.get("network"));
             }
             if (metrics.containsKey("load")) {
-                metricsHistory.saveMetric(nodeId, "load", (Map<String, Object>) metrics.get("load"));
+                metricsSummaryService.addMetric(nodeId, "load", (Map<String, Object>) metrics.get("load"));
             }
         } catch (Exception e) {
             log.debug("保存指标历史失败: {}", e.getMessage());

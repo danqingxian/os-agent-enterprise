@@ -215,7 +215,8 @@ public class DecisionEngine {
                 + "\n历史工具: " + String.join(",", memory.recommendTools(intentType, targets))
                 + "\n请输出JSON。";
 
-            Map<String, Object> llmResult = llm.chatForJson(systemPrompt, userPrompt);
+
+                Map<String, Object> llmResult = llm.chatForJson(systemPrompt, userPrompt);
             String action = String.valueOf(llmResult.getOrDefault("action", "USE_TOOLS"));
             String reason = String.valueOf(llmResult.getOrDefault("reason", "基于意图分析"));
 

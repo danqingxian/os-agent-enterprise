@@ -3,16 +3,29 @@ Description=OS Agent Executor
 After=network-online.target
 Wants=network-online.target
 [Service]
+# 执行器跑在只读身份 agent_ro 上：它承载全部只读工具与 LLM 输出解析，
+# 攻击面最大，因此不给任何提权通路。需要提权的动作交给 os-agent-actiond。
 User=agent_ro
 Group=agent_ro
-EnvironmentFile=/etc/os-agent/executor.env
+EnvironmentFile=-/etc/os-agent/executor.env
+EnvironmentFile=/etc/os-agent/shared.env
 WorkingDirectory=/opt/os-agent/executor
-ExecStart=/usr/bin/java -jar /opt/os-agent/executor/executor-1.0.0.jar
+ExecStart=/usr/bin/env java -jar /opt/os-agent/executor/executor-1.0.0.jar
 Restart=always
 RestartSec=5
+UMask=0027
+# 内核强制的降权：进程无法通过 setuid/文件 capabilities 获得任何新特权，
+# 即使代码里出现 sudo 调用也会被内核拒绝。
 NoNewPrivileges=true
-PrivateTmp=true
-ProtectHome=true
-ReadWritePaths=/var/lib/os-agent /var/log/os-agent /tmp /var/tmp
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=true
+PrivateTmp=false
+ProtectSystem=full
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+MemoryDenyWriteExecute=false
 [Install]
 WantedBy=multi-user.target

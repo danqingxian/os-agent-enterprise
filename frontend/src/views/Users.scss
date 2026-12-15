@@ -1,0 +1,535 @@
+// ============================================================
+// AegisOS · 系统管理（用户与角色）
+// 设计语言：克制型蓝白赛博朋克 + 高级玻璃拟态（参考 prompt.md）
+// 组件契约：仅作为 <style scoped src="./Users.scss"> 使用
+// ============================================================
+
+// ---------- 页面环境：蓝白渐变 + 低透明环境光 + 细网格氛围 ----------
+.users-page {
+  position: relative;
+  width: 100%;
+  min-height: calc(100vh - 64px);
+  padding: 20px 24px;
+  box-sizing: border-box;
+  overflow-x: hidden;
+  background:
+    radial-gradient(56rem 38rem at 88% -6%, rgba(57, 198, 232, 0.14), transparent 62%),
+    radial-gradient(48rem 34rem at -6% 18%, rgba(22, 119, 255, 0.1), transparent 58%),
+    linear-gradient(160deg, #f3f8fe 0%, #f7fbff 55%, #edf5ff 100%);
+
+  // 纯装饰网格层（prompt.md 允许的低透明网格），位于内容之下，不遮挡正文
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image:
+      linear-gradient(rgba(22, 119, 255, 0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(22, 119, 255, 0.03) 1px, transparent 1px);
+    background-size: 30px 30px;
+    -webkit-mask-image: radial-gradient(72% 62% at 50% 0%, #000 24%, transparent 100%);
+    mask-image: radial-gradient(72% 62% at 50% 0%, #000 24%, transparent 100%);
+  }
+
+  > * {
+    position: relative;
+    z-index: 1;
+  }
+
+  // 关于系统卡片内的 h3，重置浏览器默认外边距
+  h3 {
+    margin: 0 0 8px;
+    font-size: 17px;
+    font-weight: 600;
+    color: #102a43;
+  }
+}
+
+// ---------- 卡片基座：普通卡片近实色（表格/长表单不套玻璃，避免毛玻璃发灰） ----------
+.el-card {
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(226, 234, 246, 0.9);
+  border-radius: 16px;
+  box-shadow: 0 8px 28px rgba(30, 55, 90, 0.07);
+}
+
+:deep(.el-card__header) {
+  padding: 14px 20px;
+  border-bottom: 1px solid #eef3fa;
+  font-size: 15px;
+  font-weight: 600;
+  color: #102a43;
+  line-height: 1.4;
+}
+
+:deep(.el-card__body) {
+  padding: 20px;
+}
+
+// ---------- 顶部 KPI 卡片（关键概览：玻璃拟态） ----------
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.kpi-card {
+  // 关键：覆盖全局 styles.css 中 .kpi-card 的 padding:18px，
+  // 否则根节点 padding 与 __body padding 双重叠加，内容被挤出卡片
+  padding: 0;
+  height: 118px;
+  background: rgba(255, 255, 255, 0.74);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  border-radius: 16px;
+  box-shadow: 0 8px 24px rgba(30, 55, 90, 0.06);
+  position: relative;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+
+  // 顶部冷白高光，强化玻璃质感
+  &::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 14px;
+    right: 14px;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.95), transparent);
+  }
+
+  // 左上角环境光晕
+  &::after {
+    content: "";
+    position: absolute;
+    top: -34px;
+    left: -34px;
+    width: 110px;
+    height: 110px;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, rgba(22, 119, 255, 0.12), transparent);
+    pointer-events: none;
+  }
+
+  &:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 16px 34px rgba(30, 55, 90, 0.12);
+    border-color: rgba(22, 119, 255, 0.28);
+  }
+
+  // 关键：内容行布局作用于 __body，而不是 el-card 根节点，
+  // 否则根 padding 与 body padding 双重叠加、图标被挤到文字下方
+  :deep(.el-card__body) {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    height: 100%;
+    padding: 16px 20px;
+    box-sizing: border-box;
+  }
+}
+
+.kpi-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.kpi-label {
+  font-size: 12px;
+  color: #627d92;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kpi-num {
+  font-size: 26px;
+  font-weight: 700;
+  color: #102a43;
+  margin: 4px 0 2px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+
+  &.kpi-red { color: #f45050; }
+}
+
+.kpi-delta {
+  font-size: 12px;
+  color: #8398aa;
+  line-height: 1.2;
+
+  &.success { color: #20b26b; }
+}
+
+// 渐变图标块：KPI 的视觉锚点
+.kpi-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  color: #fff;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, #1677ff 0%, #35a7ff 100%);
+  box-shadow: 0 8px 16px rgba(22, 119, 255, 0.26);
+
+  &.kpi-green-bg {
+    background: linear-gradient(135deg, #20b26b 0%, #48d597 100%);
+    box-shadow: 0 8px 16px rgba(32, 178, 107, 0.24);
+  }
+
+  &.kpi-red-bg {
+    background: linear-gradient(135deg, #f45050 0%, #ff8f8f 100%);
+    box-shadow: 0 8px 16px rgba(244, 80, 80, 0.22);
+  }
+
+  &.kpi-purple-bg {
+    background: linear-gradient(135deg, #0e9cc7 0%, #63d5e8 100%);
+    box-shadow: 0 8px 16px rgba(14, 156, 199, 0.24);
+  }
+
+  &.kpi-orange-bg {
+    background: linear-gradient(135deg, #f59e0b 0%, #ffcf4d 100%);
+    box-shadow: 0 8px 16px rgba(245, 158, 11, 0.24);
+  }
+}
+
+// ---------- 通用工具类 ----------
+.mt16 { margin-top: 16px; }
+.mt10 { margin-top: 10px; }
+
+.card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 10px 12px;
+  flex-wrap: wrap;
+
+  // 收紧搜索框/下拉宽度，1440px 下标题与工具栏保持单行
+  :deep(.el-input) { width: 200px !important; }
+  :deep(.el-select) { width: 112px !important; }
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+
+  &.right { justify-content: flex-end; }
+}
+
+.muted { color: #627d92; }
+.small { font-size: 12px; }
+
+// ---------- 状态标签：圆点 + 文本 + 轻量底色 ----------
+.status-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+
+  &::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0.85;
+  }
+}
+
+.tag-blue { background: #eaf2ff; color: #1677ff; }
+.tag-green { background: #e7f8ef; color: #20a866; }
+.tag-gray { background: #eef2f7; color: #627d92; }
+.tag-orange { background: #fff6e6; color: #d98400; }
+.tag-red { background: #ffecec; color: #f45050; }
+.tag-purple { background: #e0f2fe; color: #0e9cc7; }
+
+// ---------- 用户头像 ----------
+.user-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.user-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  flex-shrink: 0;
+  box-shadow: 0 4px 10px rgba(30, 64, 120, 0.18);
+  user-select: none;
+}
+
+.user-meta {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+  min-width: 0;
+}
+
+.user-name {
+  font-weight: 600;
+  color: #1f2e48;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.user-real {
+  font-size: 12px;
+  color: #627d92;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+// ---------- 页面主布局 ----------
+.users-grid {
+  display: flex;
+  gap: 16px;
+  width: 100%;
+  align-items: flex-start;
+
+  main {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.side-list {
+  width: 320px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+// 底部工具三卡：备份列表含 6 列表格需要宽度，首卡通栏，其余两卡并排
+.grid-3.mt16 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+
+  > .el-card:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+// ---------- 权限概览迷你卡片 ----------
+.mini-card {
+  padding: 16px;
+  border-radius: 12px;
+  text-align: center;
+  background: linear-gradient(160deg, #f7fbff 0%, #eef5ff 100%);
+  border: 1px solid rgba(22, 119, 255, 0.1);
+
+  .muted { font-size: 12px; }
+
+  h2 {
+    font-size: 24px;
+    font-weight: 700;
+    color: #102a43;
+    margin: 8px 0 0;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+  }
+}
+
+// ---------- 角色分布图例 ----------
+.legend {
+  flex: 1;
+  min-width: 0;
+}
+
+.legend-row {
+  display: grid;
+  grid-template-columns: 10px 1fr auto;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  color: #294861;
+  // 行距由容器 .legend 的 gap 提供，这里不再重复加 margin
+
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--primary);
+    box-shadow: 0 0 0 3px rgba(22, 119, 255, 0.1);
+  }
+
+  b {
+    margin-left: auto;
+    color: #102a43;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+// ---------- 通知设置 ----------
+.notify-card {
+  // 邮件/企业微信/钉钉三个开关列居中，避免左对齐显得零散
+  .grid-3 > div {
+    text-align: center;
+    font-size: 13px;
+    color: #294861;
+    line-height: 1.6;
+  }
+
+  // “通知事件”标签
+  b {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    color: #294861;
+  }
+}
+
+.notify-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #294861;
+}
+
+:deep(.el-divider--horizontal) {
+  margin: 14px 0;
+}
+
+// ---------- 关于系统 ----------
+.brand-cube {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #1677ff 0%, #35a7ff 52%, #63d5e8 100%);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 30px;
+  box-shadow: 0 12px 26px rgba(22, 119, 255, 0.3);
+}
+
+.detail-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  // 覆盖全局 .detail-line 的 margin:10px 0，行距由自身 padding 控制
+  margin: 0;
+  padding: 9px 0;
+  border-bottom: 1px solid #edf1f7;
+
+  .muted { font-size: 13px; }
+  b { color: #102a43; font-weight: 600; font-size: 14px; }
+}
+
+// ---------- 文档对话框 ----------
+.doc-body {
+  max-height: 56vh;
+  overflow: auto;
+  border: 1px solid #e7edf6;
+  border-radius: 12px;
+  background: #f8fbfe;
+  padding: 14px 16px;
+
+  pre {
+    margin: 0;
+    font-family: inherit;
+    font-size: 13px;
+    line-height: 1.75;
+    color: #294861;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+}
+
+// ---------- 迷你表格（紧凑、不换行、首列截断，避免撑破卡片） ----------
+.mini-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+
+  th, td {
+    padding: 7px 8px;
+    text-align: left;
+    white-space: nowrap;
+    border-bottom: 1px solid #edf1f7;
+  }
+
+  th {
+    color: #627d92;
+    font-weight: 500;
+    font-size: 12px;
+  }
+
+  td { color: #294861; }
+
+  // 首列（名称类）超出截断
+  th:first-child,
+  td:first-child {
+    max-width: 200px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  tbody tr:last-child th,
+  tbody tr:last-child td { border-bottom: none; }
+}
+
+// ---------- 响应式 ----------
+@media (max-width: 1400px) {
+  .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 1200px) {
+  .users-grid { flex-direction: column; }
+
+  .side-list {
+    width: 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+
+    > .el-card {
+      flex: 1;
+      min-width: 280px;
+    }
+  }
+
+  .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 900px) {
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 768px) {
+  .users-page { padding: 14px; }
+
+  .kpi-grid,
+  .grid-3,
+  .grid-3.mt16,
+  .grid-2 { grid-template-columns: 1fr; }
+}

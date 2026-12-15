@@ -28,28 +28,28 @@ function initChart() {
 }
 
 function updateChart() {
-  if (!chart) return;
+  if (!chart || chart.isDisposed?.()) return;
   
   const option: echarts.EChartsOption = {
     tooltip: {
       trigger: 'axis',
       backgroundColor: 'rgba(255, 255, 255, 0.95)',
-      borderColor: '#e5e7eb',
-      textStyle: { color: '#374151' }
+      borderColor: '#e7edf6',
+      textStyle: { color: '#294861' }
     },
     legend: { show: false },
     grid: { left: 40, right: 20, top: 20, bottom: 30 },
     xAxis: {
       type: 'category',
       data: props.data.dates,
-      axisLine: { lineStyle: { color: '#e5e7eb' } },
-      axisLabel: { color: '#6b7280', fontSize: 11 }
+      axisLine: { lineStyle: { color: '#e7edf6' } },
+      axisLabel: { color: '#627d92', fontSize: 11 }
     },
     yAxis: {
       type: 'value',
       axisLine: { show: false },
-      splitLine: { lineStyle: { color: '#f3f4f6' } },
-      axisLabel: { color: '#6b7280', fontSize: 11 }
+      splitLine: { lineStyle: { color: '#eef3fa' } },
+      axisLabel: { color: '#627d92', fontSize: 11 }
     },
     series: props.data.datasets.map(ds => ({
       name: ds.name,
@@ -76,14 +76,20 @@ watch(() => props.data, () => {
   nextTick(() => updateChart());
 }, { deep: true });
 
+function handleResize() {
+  chart?.resize();
+}
+
 onMounted(() => {
   nextTick(() => {
     initChart();
-    window.addEventListener('resize', () => chart?.resize());
+    window.addEventListener('resize', handleResize);
   });
 });
 
 onUnmounted(() => {
+  window.removeEventListener('resize', handleResize);
   chart?.dispose();
+  chart = null;
 });
 </script>

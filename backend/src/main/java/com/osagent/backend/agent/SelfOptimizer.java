@@ -50,8 +50,8 @@ public class SelfOptimizer {
     /** 分布式调度线程 */
     private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
 
-    public SelfOptimizer(Db db, LlmGateway llm, LongTermMemory memory, 
-                        AnomalyDetector anomalyDetector, DistributedTaskQueue taskQueue) {
+    public SelfOptimizer(Db db, LlmGateway llm, LongTermMemory memory,
+            AnomalyDetector anomalyDetector, DistributedTaskQueue taskQueue) {
         this.db = db;
         this.llm = llm;
         this.memory = memory;
@@ -64,9 +64,9 @@ public class SelfOptimizer {
         log.info("SelfOptimizer 分布式初始化, instanceId={}", taskQueue.instanceId());
         loadToolStats();
         // 分布式调度替代 @Scheduled
-         scheduler.scheduleAtFixedRate(this::distributedPoll, 30L, 300L, TimeUnit.SECONDS);
-         // 每5分钟清理僵尸任务
-         scheduler.scheduleAtFixedRate(() -> taskQueue.cleanupStaleTasks(10), 60L, 300L, TimeUnit.SECONDS);
+        scheduler.scheduleAtFixedRate(this::distributedPoll, 30L, 300L, TimeUnit.SECONDS);
+        // 每5分钟清理僵尸任务
+        scheduler.scheduleAtFixedRate(() -> taskQueue.cleanupStaleTasks(10), 60L, 300L, TimeUnit.SECONDS);
     }
 
     @PreDestroy
@@ -80,27 +80,32 @@ public class SelfOptimizer {
     /**
      * 记录一次执行结果 - 用于后续分析
      *
-     * @param runId 运行ID
-     * @param toolName 使用的工具
-     * @param success 是否成功
-     * @param duration 执行耗时(ms)
+     * @param runId        运行ID
+     * @param toolName     使用的工具
+     * @param success      是否成功
+     * @param duration     执行耗时(ms)
      * @param outputLength 输出长度
      */
     public void recordExecution(Long runId, String toolName, boolean success,
-                               long duration, int outputLength) {
+            long duration, int outputLength) {
         try {
+            // 防御：空工具名（或脏值 "null"）跳过统计，避免 compute(null) NPE 与脏 key
+            if (toolName == null || toolName.isBlank() || "null".equals(toolName)) {
+                return;
+            }
+
             // 更新内存统计
             toolStats.compute(toolName, (k, existing) -> {
                 if (existing == null) {
                     return new ToolEffectiveness(toolName, success ? 1 : 0, 1, duration, outputLength);
                 } else {
                     return new ToolEffectiveness(
-                        toolName,
-                        existing.successCount + (success ? 1 : 0),
-                        existing.totalCount + 1,
-                        (existing.avgDuration * existing.totalCount + duration) / (existing.totalCount + 1),
-                        (existing.avgOutputLength * existing.totalCount + outputLength) / (existing.totalCount + 1)
-                    );
+                            toolName,
+                            existing.successCount + (success ? 1 : 0),
+                            existing.totalCount + 1,
+                            (existing.avgDuration * existing.totalCount + duration) / (existing.totalCount + 1),
+                            (existing.avgOutputLength * existing.totalCount + outputLength)
+                                    / (existing.totalCount + 1));
                 }
             });
 
@@ -116,18 +121,18 @@ public class SelfOptimizer {
      * 记录一次诊断结果 - 用于模式学习效果评估
      */
     public void recordDiagnosis(Long sessionId, Long runId, String userInput,
-                               List<String> toolsUsed, boolean solved) {
+            List<String> toolsUsed, boolean solved) {
         try {
             // 记录决策日志
             long id = db.insert("""
-                INSERT INTO decision_logs (session_id, run_id, user_input, tools_used_json, solved, recorded_at)
-                VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-                """, sessionId, runId, userInput.substring(0, Math.min(500, userInput.length())),
-                Jsons.toJson(toolsUsed), solved);
+                    INSERT INTO decision_logs (session_id, run_id, user_input, tools_used_json, solved, recorded_at)
+                    VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                    """, sessionId, runId, userInput.substring(0, Math.min(500, userInput.length())),
+                    Jsons.toJson(toolsUsed), solved);
 
             // 更新长期记忆
             memory.learn(sessionId, userInput, "QUERY", extractTargets(userInput),
-                        toolsUsed, solved, "");
+                    toolsUsed, solved, "");
 
             log.debug("诊断记录: runId={} solved={} tools={}", runId, solved, toolsUsed);
         } catch (Exception e) {
@@ -137,9 +142,11 @@ public class SelfOptimizer {
 
     /** 分布式轮询 — 多实例下只有抢占到任务的那个执行优化 */
     private void distributedPoll() {
-        if (!enabled) return;
+        if (!enabled)
+            return;
         var claimed = taskQueue.claim("optimizer");
-        if (claimed.isEmpty()) return;
+        if (claimed.isEmpty())
+            return;
 
         try {
             long taskId = ((Number) claimed.get().get("id")).longValue();
@@ -154,7 +161,8 @@ public class SelfOptimizer {
     /** 定期优化 - 每天执行一次（保留兼容） */
     @Scheduled(cron = "0 0 3 * * ?") // 每天凌晨3点
     public void scheduledOptimization() {
-        if (!enabled) return;
+        if (!enabled)
+            return;
         try {
             optimize();
         } catch (Exception e) {
@@ -198,7 +206,7 @@ public class SelfOptimizer {
             lastOptimizationTime = System.currentTimeMillis();
 
             log.info("第 {} 轮优化完成，耗时 {}ms，生成 {} 条建议",
-                cycle, result.duration(), result.suggestions.size());
+                    cycle, result.duration(), result.suggestions.size());
 
         } catch (Exception e) {
             log.error("优化失败: {}", e.getMessage(), e);
@@ -223,12 +231,11 @@ public class SelfOptimizer {
             double score = successRate * 0.7 + Math.max(0, 1 - stats.avgDuration / 10000) * 0.3;
 
             analysis.put(tool, new ToolAnalysis(
-                tool,
-                successRate,
-                stats.avgDuration,
-                score,
-                score > 0.8 ? "HIGH" : score > 0.5 ? "MEDIUM" : "LOW"
-            ));
+                    tool,
+                    successRate,
+                    stats.avgDuration,
+                    score,
+                    score > 0.8 ? "HIGH" : score > 0.5 ? "MEDIUM" : "LOW"));
         }
 
         return analysis;
@@ -243,27 +250,27 @@ public class SelfOptimizer {
         try {
             // 从决策日志分析不同策略的效果
             List<Map<String, Object>> recentDecisions = db.list("""
-                SELECT tools_used_json, solved, COUNT(*) as count
-                FROM decision_logs
-                WHERE recorded_at > DATE_SUB(NOW(), INTERVAL 7 DAY)
-                GROUP BY tools_used_json, solved
-                ORDER BY count DESC
-                LIMIT 20
-                """);
+                    SELECT tools_used_json, solved, COUNT(*) as count
+                    FROM decision_logs
+                    WHERE recorded_at > DATE_SUB(NOW(), INTERVAL 7 DAY)
+                    GROUP BY tools_used_json, solved
+                    ORDER BY count DESC
+                    LIMIT 20
+                    """);
 
             for (Map<String, Object> row : recentDecisions) {
-                String toolsJson = String.valueOf(row.get("tools_used_json"));
+                String toolsJson = row.get("tools_used_json") != null
+                    ? String.valueOf(row.get("tools_used_json")) : "[]";
                 int count = ((Number) row.get("count")).intValue();
                 boolean solved = Boolean.TRUE.equals(row.get("solved"));
 
                 double solvedRate = solved ? (double) count / recentDecisions.size() : 0;
 
                 results.add(new StrategyAnalysis(
-                    toolsJson,
-                    count,
-                    solvedRate,
-                    solved ? "有效" : "无效"
-                ));
+                        toolsJson,
+                        count,
+                        solvedRate,
+                        solved ? "有效" : "无效"));
             }
         } catch (Exception e) {
             log.warn("策略分析失败: {}", e.getMessage());
@@ -279,20 +286,36 @@ public class SelfOptimizer {
         List<ThresholdAdjustment> adjustments = new ArrayList<>();
 
         try {
-            // 分析历史指标数据，找出合理的阈值
-            // metrics_history 使用 V6 JSON schema: metric_type='disk'/'memory', metric_data={"usage":<value>}
+            // 优先使用预计算表，回退到原始表
             List<Map<String, Object>> metrics = db.list("""
-                SELECT
-                    AVG(CASE WHEN metric_type = 'disk' THEN CAST(JSON_EXTRACT(metric_data, '$.usage') AS DOUBLE) END) as avg_disk,
-                    STDDEV(CASE WHEN metric_type = 'disk' THEN CAST(JSON_EXTRACT(metric_data, '$.usage') AS DOUBLE) END) as std_disk,
-                    MAX(CASE WHEN metric_type = 'disk' THEN CAST(JSON_EXTRACT(metric_data, '$.usage') AS DOUBLE) END) as max_disk,
-                    AVG(CASE WHEN metric_type = 'memory' THEN CAST(JSON_EXTRACT(metric_data, '$.usage') AS DOUBLE) END) as avg_mem,
-                    STDDEV(CASE WHEN metric_type = 'memory' THEN CAST(JSON_EXTRACT(metric_data, '$.usage') AS DOUBLE) END) as std_mem,
-                    MAX(CASE WHEN metric_type = 'memory' THEN CAST(JSON_EXTRACT(metric_data, '$.usage') AS DOUBLE) END) as max_mem
-                FROM metrics_history
-                WHERE metric_type IN ('disk', 'memory')
-                  AND collected_at > DATE_SUB(NOW(), INTERVAL 7 DAY)
-                """);
+                    SELECT
+                        AVG(CASE WHEN metric_type = 'disk' THEN avg_value END) as avg_disk,
+                        AVG(CASE WHEN metric_type = 'disk' THEN std_value END) as std_disk,
+                        MAX(CASE WHEN metric_type = 'disk' THEN max_value END) as max_disk,
+                        AVG(CASE WHEN metric_type = 'memory' THEN avg_value END) as avg_mem,
+                        AVG(CASE WHEN metric_type = 'memory' THEN std_value END) as std_mem,
+                        MAX(CASE WHEN metric_type = 'memory' THEN max_value END) as max_mem
+                    FROM metrics_summary
+                    WHERE metric_type IN ('disk', 'memory')
+                      AND period_start > DATE_SUB(NOW(), INTERVAL 7 DAY)
+                    """);
+
+            // 如果预计算表没有数据，回退到原始表
+            if (metrics.isEmpty() || metrics.get(0).get("avg_disk") == null) {
+                metrics = db
+                        .list("""
+                                SELECT
+                                    AVG(CASE WHEN metric_type = 'disk' THEN CAST(JSON_EXTRACT(metric_data, '$.usage') AS DOUBLE) END) as avg_disk,
+                                    STDDEV(CASE WHEN metric_type = 'disk' THEN CAST(JSON_EXTRACT(metric_data, '$.usage') AS DOUBLE) END) as std_disk,
+                                    MAX(CASE WHEN metric_type = 'disk' THEN CAST(JSON_EXTRACT(metric_data, '$.usage') AS DOUBLE) END) as max_disk,
+                                    AVG(CASE WHEN metric_type = 'memory' THEN CAST(JSON_EXTRACT(metric_data, '$.usage') AS DOUBLE) END) as avg_mem,
+                                    STDDEV(CASE WHEN metric_type = 'memory' THEN CAST(JSON_EXTRACT(metric_data, '$.usage') AS DOUBLE) END) as std_mem,
+                                    MAX(CASE WHEN metric_type = 'memory' THEN CAST(JSON_EXTRACT(metric_data, '$.usage') AS DOUBLE) END) as max_mem
+                                FROM metrics_history
+                                WHERE metric_type IN ('disk', 'memory')
+                                  AND collected_at > DATE_SUB(NOW(), INTERVAL 7 DAY)
+                                """);
+            }
 
             if (!metrics.isEmpty()) {
                 Map<String, Object> stats = metrics.get(0);
@@ -307,11 +330,10 @@ public class SelfOptimizer {
                 double suggestedCritical = Math.min(suggestedWarning + 10, maxDisk);
 
                 adjustments.add(new ThresholdAdjustment(
-                    "diskUsagePct",
-                    suggestedWarning,
-                    suggestedCritical,
-                    "基于7天历史数据分析"
-                ));
+                        "diskUsagePct",
+                        suggestedWarning,
+                        suggestedCritical,
+                        "基于7天历史数据分析"));
 
                 // 内存阈值调整
                 double avgMem = ((Number) stats.getOrDefault("avg_mem", 75.0)).doubleValue();
@@ -322,11 +344,10 @@ public class SelfOptimizer {
                 double memCritical = Math.min(memWarning + 10, maxMem);
 
                 adjustments.add(new ThresholdAdjustment(
-                    "memUsagePct",
-                    memWarning,
-                    memCritical,
-                    "基于7天历史数据分析"
-                ));
+                        "memUsagePct",
+                        memWarning,
+                        memCritical,
+                        "基于7天历史数据分析"));
             }
         } catch (Exception e) {
             log.warn("阈值调整失败: {}", e.getMessage());
@@ -344,21 +365,20 @@ public class SelfOptimizer {
         try {
             // 找出最近失败率高的诊断
             List<Map<String, Object>> failed = db.list("""
-                SELECT user_input, COUNT(*) as count, SUM(CASE WHEN solved THEN 1 ELSE 0 END) as solved
-                FROM decision_logs
-                WHERE recorded_at > DATE_SUB(NOW(), INTERVAL 7 DAY)
-                GROUP BY user_input
-                HAVING solved = 0
-                ORDER BY count DESC
-                LIMIT 10
-                """);
+                    SELECT user_input, COUNT(*) as count, SUM(CASE WHEN solved THEN 1 ELSE 0 END) as solved
+                    FROM decision_logs
+                    WHERE recorded_at > DATE_SUB(NOW(), INTERVAL 7 DAY)
+                    GROUP BY user_input
+                    HAVING solved = 0
+                    ORDER BY count DESC
+                    LIMIT 10
+                    """);
 
             for (Map<String, Object> row : failed) {
                 patterns.add(new FailedPattern(
-                    String.valueOf(row.get("user_input")),
-                    ((Number) row.get("count")).intValue(),
-                    "需要人工介入或扩展知识库"
-                ));
+                        String.valueOf(row.get("user_input")),
+                        ((Number) row.get("count")).intValue(),
+                        "需要人工介入或扩展知识库"));
             }
         } catch (Exception e) {
             log.warn("失败模式识别失败: {}", e.getMessage());
@@ -377,21 +397,21 @@ public class SelfOptimizer {
         for (ToolAnalysis ta : result.toolAnalysis.values()) {
             if (ta.effectiveness().equals("LOW")) {
                 suggestions.add("工具 [" + ta.toolName() + "] 成功率过低("
-                    + String.format("%.1f", ta.successRate() * 100) + "%)，建议检查或替换");
+                        + String.format("%.1f", ta.successRate() * 100) + "%)，建议检查或替换");
             }
         }
 
         // 基于阈值调整
         for (ThresholdAdjustment adj : result.thresholdAdjustments) {
             suggestions.add("指标 [" + adj.metric() + "] 阈值已调整为: 警告="
-                + String.format("%.1f", adj.warning()) + "%, 严重="
-                + String.format("%.1f", adj.critical()) + "%");
+                    + String.format("%.1f", adj.warning()) + "%, 严重="
+                    + String.format("%.1f", adj.critical()) + "%");
         }
 
         // 基于失败模式
         for (FailedPattern fp : result.failedPatterns) {
             suggestions.add("高频失败问题: " + fp.pattern() + " (失败"
-                + fp.count() + "次)，建议补充相关知识库");
+                    + fp.count() + "次)，建议补充相关知识库");
         }
 
         // 如果没有明显问题
@@ -431,11 +451,10 @@ public class SelfOptimizer {
         // 3. 持久化优化日志
         try {
             db.insert(
-                "INSERT INTO optimization_logs (cycle, suggestions, threshold_changes, applied_at) VALUES (?,?,?,CURRENT_TIMESTAMP)",
-                result.cycle,
-                Jsons.toJson(result.suggestions),
-                Jsons.toJson(result.thresholdAdjustments)
-            );
+                    "INSERT INTO optimization_logs (cycle, suggestions, threshold_changes, applied_at) VALUES (?,?,?,CURRENT_TIMESTAMP)",
+                    result.cycle,
+                    Jsons.toJson(result.suggestions),
+                    Jsons.toJson(result.thresholdAdjustments));
         } catch (Exception e) {
             log.warn("持久化优化日志失败: {}", e.getMessage());
         }
@@ -447,12 +466,12 @@ public class SelfOptimizer {
      * 持久化执行记录
      */
     private void persistExecutionRecord(Long runId, String toolName, boolean success,
-                                       long duration, int outputLength) {
+            long duration, int outputLength) {
         try {
             db.insert("""
-                INSERT INTO execution_records (run_id, tool_name, success, duration_ms, output_length, recorded_at)
-                VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-                """, runId, toolName, success, duration, outputLength);
+                    INSERT INTO execution_records (run_id, tool_name, success, duration_ms, output_length, recorded_at)
+                    VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                    """, runId, toolName, success, duration, outputLength);
         } catch (Exception e) {
             log.warn("持久化执行记录失败: {}", e.getMessage());
         }
@@ -465,12 +484,18 @@ public class SelfOptimizer {
         List<String> targets = new ArrayList<>();
         String lower = userInput.toLowerCase();
 
-        if (lower.contains("磁盘") || lower.contains("硬盘") || lower.contains("空间")) targets.add("disk");
-        if (lower.contains("进程") || lower.contains("cpu")) targets.add("process");
-        if (lower.contains("网络") || lower.contains("端口") || lower.contains("连接")) targets.add("network");
-        if (lower.contains("服务")) targets.add("service");
-        if (lower.contains("日志")) targets.add("log");
-        if (lower.contains("内存")) targets.add("memory");
+        if (lower.contains("磁盘") || lower.contains("硬盘") || lower.contains("空间"))
+            targets.add("disk");
+        if (lower.contains("进程") || lower.contains("cpu"))
+            targets.add("process");
+        if (lower.contains("网络") || lower.contains("端口") || lower.contains("连接"))
+            targets.add("network");
+        if (lower.contains("服务"))
+            targets.add("service");
+        if (lower.contains("日志"))
+            targets.add("log");
+        if (lower.contains("内存"))
+            targets.add("memory");
 
         return targets.isEmpty() ? List.of("system") : targets;
     }
@@ -481,25 +506,24 @@ public class SelfOptimizer {
     private void loadToolStats() {
         try {
             List<Map<String, Object>> rows = db.list("""
-                SELECT tool_name,
-                       SUM(CASE WHEN success THEN 1 ELSE 0 END) as success_count,
-                       COUNT(*) as total_count,
-                       AVG(duration_ms) as avg_duration,
-                       AVG(output_length) as avg_output
-                FROM execution_records
-                WHERE recorded_at > DATE_SUB(NOW(), INTERVAL 30 DAY)
-                GROUP BY tool_name
-                """);
+                    SELECT tool_name,
+                           SUM(CASE WHEN success THEN 1 ELSE 0 END) as success_count,
+                           COUNT(*) as total_count,
+                           AVG(duration_ms) as avg_duration,
+                           AVG(output_length) as avg_output
+                    FROM execution_records
+                    WHERE recorded_at > DATE_SUB(NOW(), INTERVAL 30 DAY)
+                    GROUP BY tool_name
+                    """);
 
             for (Map<String, Object> row : rows) {
                 String toolName = String.valueOf(row.get("tool_name"));
                 toolStats.put(toolName, new ToolEffectiveness(
-                    toolName,
-                    ((Number) row.get("success_count")).intValue(),
-                    ((Number) row.get("total_count")).intValue(),
-                    ((Number) row.getOrDefault("avg_duration", 0)).doubleValue(),
-                    ((Number) row.getOrDefault("avg_output", 0)).doubleValue()
-                ));
+                        toolName,
+                        ((Number) row.get("success_count")).intValue(),
+                        ((Number) row.get("total_count")).intValue(),
+                        ((Number) row.getOrDefault("avg_duration", 0)).doubleValue(),
+                        ((Number) row.getOrDefault("avg_output", 0)).doubleValue()));
             }
         } catch (Exception e) {
             log.warn("加载工具统计失败: {}", e.getMessage());
@@ -531,40 +555,40 @@ public class SelfOptimizer {
     // ==================== 数据模型 ====================
 
     public record ToolEffectiveness(
-        String toolName,
-        int successCount,
-        int totalCount,
-        double avgDuration,
-        double avgOutputLength
-    ) {}
+            String toolName,
+            int successCount,
+            int totalCount,
+            double avgDuration,
+            double avgOutputLength) {
+    }
 
     public record ToolAnalysis(
-        String toolName,
-        double successRate,
-        double avgDuration,
-        double score,
-        String effectiveness
-    ) {}
+            String toolName,
+            double successRate,
+            double avgDuration,
+            double score,
+            String effectiveness) {
+    }
 
     public record StrategyAnalysis(
-        String strategy,
-        int usageCount,
-        double solvedRate,
-        String evaluation
-    ) {}
+            String strategy,
+            int usageCount,
+            double solvedRate,
+            String evaluation) {
+    }
 
     public record ThresholdAdjustment(
-        String metric,
-        double warning,
-        double critical,
-        String reason
-    ) {}
+            String metric,
+            double warning,
+            double critical,
+            String reason) {
+    }
 
     public record FailedPattern(
-        String pattern,
-        int count,
-        String suggestion
-    ) {}
+            String pattern,
+            int count,
+            String suggestion) {
+    }
 
     public static class OptimizationResult {
         public int cycle;

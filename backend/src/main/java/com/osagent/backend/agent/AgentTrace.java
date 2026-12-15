@@ -165,8 +165,8 @@ public class AgentTrace {
                     "durationMs", s.durationMs
                 ));
             }
-            db.insert(
-                "INSERT INTO agent_traces (trace_id, run_id, session_id, user_input, steps_json, status, start_time, end_time) VALUES (?,?,?,?,?,?,?,?)",
+            db.update(
+                "INSERT INTO agent_traces (trace_id, run_id, session_id, user_input, steps_json, status, start_time, end_time) VALUES (?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE steps_json=VALUES(steps_json), status=VALUES(status), end_time=VALUES(end_time)",
                 span.traceId, span.runId, span.sessionId,
                 span.userInput.length() > 500 ? span.userInput.substring(0, 500) : span.userInput,
                 Jsons.toJson(stepList), status,

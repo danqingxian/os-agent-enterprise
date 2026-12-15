@@ -1,9 +1,23 @@
 # 安全说明
 
-- ToolCall 只接收 JSON，不接收 shell 字符串。
-- Executor 使用固定模板和 `ProcessBuilder(List<String>)`。
-- 高危动作必须产生审批单，审批后使用一次性 execution_token。
-- CRITICAL 默认拒绝。
-- 用户输入、日志、知识库片段和工具输出均视为不可信数据。
-- 展示和审计均进行敏感信息脱敏。
-- 最小权限账户：ops-agent、agent_ro、agent_ops。
+## 三层检查
+
+| 位置 | 检查内容 |
+| --- | --- |
+| 后端 | 识别用户身份，结合工具注册信息、启用的策略和实际参数，决定放行、阻断或提交审批 |
+| 执行器 | 验证请求签名，检查路径、服务单元与命令模板。变更工具还要校验执行票据 |
+| 操作系统 | 按[最小权限部署方案](../deploy/LEAST_PRIVILEGE.md)运行时，普通执行器使用 `agent_ro`，特权动作交给 `agent_ops` 身份的 `actiond`，只授予指定操作所需的权限 |
+
+审批通过后，后端根据审批凭证为每次调用派生短时票据。票据绑定任务、审批单、工具名和参数摘要。执行器检查签名、有效期与随机数，已使用的随机数保存在进程内。该记录不会跨进程共享或在重启后保留。
+
+MCP 的 `tools/list` 会显示工具元数据。`tools/call` 拒绝变更类和需要审批的工具。`POST /tools/dry-run` 只检查策略，无法证明执行器有权限完成实际操作。
+
+## 部署前检查
+
+- 空库首次启动时，`INITIAL_ADMIN_PASSWORD` 至少需要 12 个字符，按 UTF-8 编码最多 72 字节。系统只初始化 `admin`，已有账号的密码不会被覆盖。请为日常巡检另建低权限账号。
+- 为 JWT 签名和执行器通信分别生成密钥。后端、执行器与启用的 `actiond` 使用同一份 `EXECUTOR_SHARED_SECRET`。将实际凭据留在受限的本地环境配置中。
+- 保持执行器和特权代理仅对受信服务可达。浏览器只连接后端。通过反向代理对外提供服务时配置 HTTPS，并核对访问日志是否记录了 SSE 查询参数中的令牌。
+- 把用户问题、工具输出、上传的文档和审计记录按可能包含敏感信息处理。启用外部模型、嵌入或 OCR 服务前，确认允许发送相应数据。
+- 先在隔离环境中核对工具白名单、审批、驳回及日志。模拟模型只替代模型调用，执行器仍可能访问本机文件和服务。
+
+实现参考 · [审批票据签发](../backend/src/main/java/com/osagent/backend/service/ExecutionTokenService.java) · [执行器校验](../executor/src/main/java/com/osagent/executor/ExecutionTokenVerifier.java) · [验收清单](ACCEPTANCE.md)

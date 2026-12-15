@@ -158,7 +158,7 @@ public class RagService {
         for (int i = 0; i < top.size(); i++) {
             HybridRetrievalService.SearchResult r = top.get(i);
             String kbName = kbNames.getOrDefault(r.kbId(), "知识库");
-            String snippet = r.content().length() > 600 ? r.content().substring(0, 600) + "..." : r.content();
+            String snippet = r.content().length() > 2000 ? r.content().substring(0, 2000) + "..." : r.content();
             String section = r.section() != null && !r.section().isEmpty() ? " | " + r.section() : "";
             sb.append(String.format("**[%d]** 📚 %s > %s%s (%.2f)\n> %s\n\n",
                 i + 1, kbName, r.docTitle(), section, r.score(),

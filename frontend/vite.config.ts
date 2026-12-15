@@ -5,10 +5,10 @@ export default defineConfig({
   plugins: [vue()],
   server: {
     proxy: {
-      '/api/v1': {
-        target: 'http://localhost:9090',
+      '/api': {
+        target: 'http://127.0.0.1:19090',
         changeOrigin: true,
-      }
-    }
-  }
+      },
+    },
+  },
 });

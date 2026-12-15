@@ -11,6 +11,7 @@ import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -42,7 +43,10 @@ public class AgentServiceController {
     private final ExecutorClient executorClient;
     private final com.osagent.backend.agent.ScheduledMonitor scheduledMonitor;
     private final com.osagent.backend.agent.AgentCore agentCore;
+    private final com.osagent.backend.agent.PerceptionService perceptionService;
+    private final com.osagent.backend.agent.LongTermMemory longTermMemory;
     private final Db db;
+    private final ModelConfigService modelConfigService;
 
     @Value("${app.agentservice.multi-tenant:true}") boolean multiTenant;
 
@@ -52,13 +56,19 @@ public class AgentServiceController {
             ExecutorClient executorClient,
             com.osagent.backend.agent.ScheduledMonitor scheduledMonitor,
             com.osagent.backend.agent.AgentCore agentCore,
-            Db db) {
+            com.osagent.backend.agent.PerceptionService perceptionService,
+            com.osagent.backend.agent.LongTermMemory longTermMemory,
+            Db db,
+            ModelConfigService modelConfigService) {
         this.agentService = agentService;
         this.sseHub = sseHub;
         this.executorClient = executorClient;
         this.scheduledMonitor = scheduledMonitor;
         this.agentCore = agentCore;
+        this.perceptionService = perceptionService;
+        this.longTermMemory = longTermMemory;
         this.db = db;
+        this.modelConfigService = modelConfigService;
     }
 
     // ==================== 资源模型 ====================
@@ -81,6 +91,85 @@ public class AgentServiceController {
         status.put("multiTenant", multiTenant);
 
         return ApiResponse.ok(status);
+    }
+
+    /**
+     * 智能体实时状态：感知 / 决策 / 记忆
+     * GET /agentservice/agent-status
+     */
+    @GetMapping("/agent-status")
+    public ApiResponse<Map<String, Object>> agentStatus() {
+        Map<String, Object> result = new LinkedHashMap<>();
+
+        // --- 感知状态 ---
+        String perception;
+        boolean proactive = scheduledMonitor.isProactiveMode();
+        long lastCollect = perceptionService.getLastCollectTime();
+        if (!proactive) {
+            perception = "idle";
+        } else {
+            long now = System.currentTimeMillis();
+            if (lastCollect > 0 && (now - lastCollect) < 90_000) {
+                perception = "scanning";
+            } else {
+                perception = "idle";
+            }
+        }
+
+        // --- 决策状态 ---
+        int activeRuns = 0;
+        try {
+            activeRuns = ((Number) db.one(
+                "SELECT COUNT(*) as cnt FROM agent_runs WHERE status IN ('EXECUTING','PLANNING','SAFETY_CHECKING')")
+                .get("cnt")).intValue();
+        } catch (Exception ignored) { /* table may not exist */ }
+        String decision = activeRuns > 0 ? "executing" : "ready";
+
+        // --- 记忆状态 ---
+        String memory;
+        Map<String, Object> memStats;
+        try {
+            memStats = longTermMemory.getStats();
+            long hits = ((Number) memStats.get("patternHits")).longValue();
+            long misses = ((Number) memStats.get("patternMisses")).longValue();
+            if (hits + misses > 0) {
+                memory = "learning";
+            } else {
+                memory = "idle";
+            }
+        } catch (Exception e) {
+            memStats = Map.of("hotPatterns", 0, "toolWeights", 0, "patternHits", 0, "patternMisses", 0, "hitRate", 0.0);
+            memory = "idle";
+        }
+
+        // --- 整体健康状态 ---
+        String health;
+        int anomalyCount = 0;
+        try {
+            var allHealth = perceptionService.getAllHealth();
+            int critical = 0, warning = 0;
+            for (var h : allHealth.values()) {
+                if ("CRITICAL".equals(h.status())) critical++;
+                else if ("WARNING".equals(h.status())) warning++;
+            }
+            anomalyCount = critical + warning;
+            if (critical > 0) health = "critical";
+            else if (warning > 0) health = "warning";
+            else health = "healthy";
+        } catch (Exception e) {
+            health = "healthy";
+        }
+
+        result.put("perception", perception);
+        result.put("decision", decision);
+        result.put("memory", memory);
+        result.put("health", health);
+        result.put("anomalyCount", anomalyCount);
+        result.put("activeRuns", activeRuns);
+        result.put("lastInspection", lastCollect);
+        result.put("memoryStats", memStats);
+
+        return ApiResponse.ok(result);
     }
 
     // ==================== Session API ====================
@@ -264,11 +353,11 @@ public class AgentServiceController {
      */
     @PostMapping("/runs/{id}/retry")
     public ApiResponse<Map<String, Object>> retryRun(@PathVariable Long id) {
-        agentService.retry(id);
-        Map<String, Object> r = agentService.run(id);
+        // retry 会按原 run 的模式创建新 run，返回新 runId 供前端订阅 SSE
+        Long newRunId = agentService.retry(id);
         return ApiResponse.ok(Map.of(
             "status", "started",
-            "runId", r.get("id")
+            "runId", newRunId
         ));
     }
 
@@ -314,7 +403,17 @@ public class AgentServiceController {
      */
     @GetMapping("/sandbox/status")
     public ApiResponse<Map<String, Object>> sandboxStatus() {
-        return ApiResponse.ok(executorClient.getSandboxStatus());
+        Map<String, Object> raw = executorClient.getSandboxStatus();
+        String mode = String.valueOf(raw.getOrDefault("sandboxMode", "local"));
+        // 映射为前端期望的字段
+        return ApiResponse.ok(Map.of(
+            "status", "docker".equals(mode) ? "running" : "local",
+            "containers", "docker".equals(mode) ? 1 : 0,
+            "memory", "256MB / 0.5 CPU",
+            "mode", mode,
+            "dockerAvailable", raw.getOrDefault("dockerAvailable", false),
+            "timeout", raw.getOrDefault("timeout", 30)
+        ));
     }
 
     /**
@@ -330,18 +429,45 @@ public class AgentServiceController {
     // ==================== 模型信息 ====================
 
     /**
-     * 获取支持的模型列表
+     * 获取模型列表（数据库 model_configs，内置默认模型优先）
      * GET /models
      */
     @GetMapping("/models")
     public ApiResponse<List<Map<String, Object>>> listModels() {
-        List<Map<String, Object>> models = List.of(
-            Map.of("name", "qwen-plus", "provider", "aliyun", "contextWindow", 32000),
-            Map.of("name", "qwen-max", "provider", "aliyun", "contextWindow", 32000),
-            Map.of("name", "deepseek-chat", "provider", "deepseek", "contextWindow", 64000),
-            Map.of("name", "mock", "provider", "internal", "contextWindow", 10000)
-        );
-        return ApiResponse.ok(models);
+        return ApiResponse.ok(modelConfigService.listModels());
+    }
+
+    /**
+     * 添加自定义模型（存数据库）
+     * POST /models
+     */
+    @PreAuthorize("hasAuthority('settings:manage')")
+    @PostMapping("/models")
+    public ApiResponse<Map<String, Object>> addModel(@RequestBody @Valid AddModelRequest req) {
+        Long id = modelConfigService.add(req.name(), req.provider(), req.baseUrl(), req.apiKey(), req.contextWindow());
+        return ApiResponse.ok(Map.of("id", id, "message", "模型已添加"));
+    }
+
+    /**
+     * 更新模型配置（内置模型可改接口/密钥）
+     * PUT /models/{id}
+     */
+    @PreAuthorize("hasAuthority('settings:manage')")
+    @PutMapping("/models/{id}")
+    public ApiResponse<Map<String, Object>> updateModel(@PathVariable Long id, @RequestBody UpdateModelRequest req) {
+        modelConfigService.update(id, req.provider(), req.baseUrl(), req.apiKey(), req.contextWindow(), req.enabled());
+        return ApiResponse.ok(Map.of("id", id, "message", "模型已更新"));
+    }
+
+    /**
+     * 删除自定义模型（内置默认模型不可删除）
+     * DELETE /models/{id}
+     */
+    @PreAuthorize("hasAuthority('settings:manage')")
+    @DeleteMapping("/models/{id}")
+    public ApiResponse<Map<String, Object>> deleteModel(@PathVariable Long id) {
+        modelConfigService.remove(id);
+        return ApiResponse.ok(Map.of("id", id, "message", "模型已删除"));
     }
 
     // ==================== Proactive Monitoring API ====================
@@ -452,7 +578,20 @@ public class AgentServiceController {
             report.put("healthy", healthy);
 
             List<Map<String, Object>> anomalies = db.list(
-                "SELECT id, node_id, severity as level, metric_name as metric, current_value as value, baseline_value as threshold, CONCAT(metric_type, ' ', metric_name, ' 偏离 ', ROUND(deviation, 1), '%') as message, detected_at as created_at FROM anomaly_events WHERE detected_at >= NOW() - INTERVAL 1 HOUR ORDER BY detected_at DESC LIMIT 10"
+                "SELECT a.id, a.node_id, a.severity as level, a.metric_name as metric, " +
+                "a.current_value as value, a.baseline_value as threshold, " +
+                "CONCAT(a.metric_type, ' ', a.metric_name) as message, " +
+                "ROUND(a.deviation, 1) as deviation, " +
+                "a.detected_at as created_at " +
+                "FROM anomaly_events a " +
+                "INNER JOIN ( " +
+                "  SELECT metric_name, MAX(detected_at) as max_time " +
+                "  FROM anomaly_events " +
+                "  WHERE detected_at >= NOW() - INTERVAL 1 HOUR " +
+                "  GROUP BY metric_name " +
+                ") b ON a.metric_name = b.metric_name AND a.detected_at = b.max_time " +
+                "WHERE a.detected_at >= NOW() - INTERVAL 1 HOUR " +
+                "ORDER BY a.detected_at DESC LIMIT 20"
             );
             report.put("anomalies", anomalies);
             report.put("totalAnomalies", anomalies.size());
@@ -473,39 +612,144 @@ public class AgentServiceController {
     /**
      * 获取记忆统计
      * GET /memory/stats
+     * 学习洞察基于真实积累数据动态生成（learning_memory / metrics_history / execution_records / agent_runs）
      */
     @GetMapping("/memory/stats")
     public ApiResponse<Map<String, Object>> memoryStats() {
         Map<String, Object> stats = new LinkedHashMap<>();
         stats.put("timestamp", java.time.Instant.now().toString());
 
-        // 模拟学习洞察数据
-        List<Map<String, Object>> insights = List.of(
-            Map.of(
-                "id", 1,
-                "type", "模式识别",
-                "description", "检测到磁盘使用率超过80%时，系统响应时间平均增加40%",
-                "confidence", 85
-            ),
-            Map.of(
-                "id", 2,
-                "type", "趋势预测",
-                "description", "根据历史数据，周一早高峰CPU负载会比平时高30%",
-                "confidence", 78
-            ),
-            Map.of(
-                "id", 3,
-                "type", "异常检测",
-                "description", "内存使用率在30分钟内骤升超过20%可能预示内存泄漏",
-                "confidence", 92
-            )
-        );
+        List<Map<String, Object>> insights = new ArrayList<>();
+        insights.add(patternRecognitionInsight());
+        insights.add(trendForecastInsight());
+        insights.add(anomalyDetectionInsight());
         stats.put("insights", insights);
 
-        stats.put("totalInteractions", 156);
-        stats.put("successfulDiagnoses", 142);
-
+        // 真实累计：运行总数与成功诊断数
+        try {
+            int total = ((Number) db.one("SELECT COUNT(*) AS c FROM agent_runs").get("c")).intValue();
+            int ok = ((Number) db.one("SELECT COUNT(*) AS c FROM agent_runs WHERE status='SUCCESS'").get("c")).intValue();
+            stats.put("totalInteractions", total);
+            stats.put("successfulDiagnoses", ok);
+        } catch (Exception e) {
+            stats.put("totalInteractions", 0);
+            stats.put("successfulDiagnoses", 0);
+        }
         return ApiResponse.ok(stats);
+    }
+
+    /** 构造一条洞察 */
+    private Map<String, Object> insight(int id, String type, String desc, int confidence) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", id);
+        m.put("type", type);
+        m.put("description", desc);
+        m.put("confidence", confidence);
+        return m;
+    }
+
+    /** 模式识别：取 learning_memory 中命中/成功次数最多的诊断模式 */
+    private Map<String, Object> patternRecognitionInsight() {
+        try {
+            Map<String, Object> row = db.one(
+                "SELECT sample_question, success_count, hit_count, success_rate " +
+                "FROM learning_memory ORDER BY success_count DESC, hit_count DESC LIMIT 1");
+            String question = String.valueOf(row.getOrDefault("sample_question", ""));
+            int successCount = ((Number) row.getOrDefault("success_count", 0)).intValue();
+            int hitCount = ((Number) row.getOrDefault("hit_count", 0)).intValue();
+            double rate = ((Number) row.getOrDefault("success_rate", 0.5)).doubleValue();
+            if (hitCount > 0 && !question.isBlank() && !"null".equals(question)) {
+                String q = question.length() > 24 ? question.substring(0, 24) + "..." : question;
+                String desc = "高频诊断模式：\"" + q + "\"，累计命中 " + hitCount + " 次，成功 " + successCount + " 次，成功率 " + Math.round(rate * 100) + "%";
+                return insight(1, "模式识别", desc, Math.min(95, Math.max(60, (int) Math.round(rate * 100))));
+            }
+        } catch (Exception ignored) { /* 表空或无数据 */ }
+        return insight(1, "模式识别", "暂无积累的诊断模式，完成更多诊断后系统会自动归纳高频模式", 0);
+    }
+
+    /** 趋势预测：按 星期+小时 聚合 load 指标，找出周期性高峰时段 */
+    private Map<String, Object> trendForecastInsight() {
+        try {
+            var overallOpt = db.opt("SELECT AVG(CAST(JSON_EXTRACT(metric_data,'$.load1') AS DOUBLE)) AS v FROM metrics_history WHERE metric_type='load'");
+            if (overallOpt.isEmpty()) return insight(2, "趋势预测", "暂无足够的指标历史数据，待持续采集后可预测负载高峰时段", 0);
+            double overall = ((Number) overallOpt.get().getOrDefault("v", 0)).doubleValue();
+            if (overall <= 0) return insight(2, "趋势预测", "暂无足够的指标历史数据，待持续采集后可预测负载高峰时段", 0);
+
+            List<Map<String, Object>> rows = db.list(
+                "SELECT DAYOFWEEK(collected_at) AS dow, HOUR(collected_at) AS hh, " +
+                "AVG(CAST(JSON_EXTRACT(metric_data,'$.load1') AS DOUBLE)) AS v, COUNT(*) AS n " +
+                "FROM metrics_history WHERE metric_type='load' GROUP BY dow, hh ORDER BY v DESC LIMIT 1");
+            if (rows.isEmpty()) return insight(2, "趋势预测", "暂无足够的指标历史数据，待持续采集后可预测负载高峰时段", 0);
+
+            Map<String, Object> peak = rows.get(0);
+            double pv = ((Number) peak.getOrDefault("v", 0)).doubleValue();
+            int n = ((Number) peak.getOrDefault("n", 0)).intValue();
+            if (pv <= overall * 1.1 || n < 5) return insight(2, "趋势预测", "负载水平整体平稳，暂无明显周期性高峰", 60);
+
+            int pct = (int) Math.round((pv - overall) / overall * 100);
+            int dow = ((Number) peak.get("dow")).intValue();
+            int hh = ((Number) peak.get("hh")).intValue();
+            String[] week = {"周日", "周一", "周二", "周三", "周四", "周五", "周六"};
+            String day = dow >= 1 && dow <= 7 ? week[dow - 1] : "周" + dow;
+            String desc = "历史数据表明，" + day + " " + String.format("%02d:00", hh) + " 前后负载均值比整体高约 " + pct + "%";
+            return insight(2, "趋势预测", desc, Math.min(92, 55 + pct));
+        } catch (Exception ignored) { /* 表不存在或列缺失 */ }
+        return insight(2, "趋势预测", "暂无足够的指标历史数据，待持续采集后可预测负载高峰时段", 0);
+    }
+
+    /** 异常检测：优先检测内存使用率骤升（泄漏风险），否则统计工具执行失败率 */
+    private Map<String, Object> anomalyDetectionInsight() {
+        try {
+            List<Map<String, Object>> rows = db.list(
+                "SELECT collected_at, CAST(JSON_EXTRACT(metric_data,'$.usage') AS DOUBLE) AS v " +
+                "FROM metrics_history WHERE metric_type='memory' ORDER BY collected_at DESC LIMIT 30");
+            if (rows.size() >= 2) {
+                Collections.reverse(rows); // 升序后计算相邻增量
+                double maxDelta = 0;
+                String window = "短时间内";
+                for (int i = 1; i < rows.size(); i++) {
+                    double v1 = ((Number) rows.get(i - 1).getOrDefault("v", 0)).doubleValue();
+                    double v2 = ((Number) rows.get(i).getOrDefault("v", 0)).doubleValue();
+                    double delta = v2 - v1;
+                    if (delta > maxDelta) {
+                        maxDelta = delta;
+                        try {
+                            java.sql.Timestamp t1 = (java.sql.Timestamp) rows.get(i - 1).get("collected_at");
+                            java.sql.Timestamp t2 = (java.sql.Timestamp) rows.get(i).get("collected_at");
+                            long mins = Math.abs((t2.getTime() - t1.getTime()) / 60000);
+                            window = mins <= 1 ? "短时间内" : mins + "分钟内";
+                        } catch (Exception ignored) {}
+                    }
+                }
+                if (maxDelta >= 20) {
+                    String desc = "内存使用率在" + window + "骤升 " + Math.round(maxDelta) + "%，可能预示内存泄漏风险";
+                    return insight(3, "异常检测", desc, Math.min(95, 70 + (int) Math.round(maxDelta)));
+                }
+            }
+        } catch (Exception ignored) { /* 无内存历史 */ }
+        return executionFailureInsight();
+    }
+
+    /** 工具执行失败统计（异常检测兜底） */
+    private Map<String, Object> executionFailureInsight() {
+        try {
+            List<Map<String, Object>> rows = db.list(
+                "SELECT tool_name, COUNT(*) AS total, SUM(CASE WHEN success THEN 1 ELSE 0 END) AS ok " +
+                "FROM execution_records GROUP BY tool_name ORDER BY (total - ok) DESC, total DESC LIMIT 1");
+            if (rows.isEmpty()) return insight(3, "异常检测", "暂无工具执行记录，持续运行后会自动监测异常", 0);
+            Map<String, Object> row = rows.get(0);
+            long total = ((Number) row.getOrDefault("total", 0)).longValue();
+            long ok = ((Number) row.getOrDefault("ok", 0)).longValue();
+            long failed = total - ok;
+            if (failed > 0) {
+                int rate = (int) Math.round(failed * 100.0 / total);
+                String desc = "工具 \"" + row.get("tool_name") + "\" 累计执行 " + total + " 次，失败 " + failed + " 次，失败率 " + rate + "%";
+                return insight(3, "异常检测", desc, Math.min(90, 55 + rate));
+            }
+            return insight(3, "异常检测", "最近工具执行均成功，系统运行稳定，未发现异常", 70);
+        } catch (Exception ignored) {
+            return insight(3, "异常检测", "暂无足够数据生成异常检测洞察", 0);
+        }
     }
 
     /**

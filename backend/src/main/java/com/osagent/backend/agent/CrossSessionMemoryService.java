@@ -4,6 +4,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Autowired;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -15,6 +17,8 @@ import java.util.concurrent.ConcurrentHashMap;
 @Slf4j
 @Service
 public class CrossSessionMemoryService {
+
+    private static final Logger log = LoggerFactory.getLogger(CrossSessionMemoryService.class);
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -190,13 +194,21 @@ public class CrossSessionMemoryService {
     // ========== 私有方法 ==========
 
     private void updateUserPreferences(String userId, String problem, List<String> tools, boolean success) {
+        // 防御：无真实用户上下文（NULL / 空 / 系统自动会话0 / 历史脏值"null"）时跳过偏好统计
+        if (userId == null || userId.isBlank() || "0".equals(userId) || "null".equals(userId)) {
+            log.debug("跳过用户偏好更新: userId={}", userId);
+            return;
+        }
+        if (tools == null) tools = List.of();
+        List<String> safeTools = tools;
+
         userPreferences.compute(userId, (k, existing) -> {
             if (existing == null) {
                 existing = new UserPreferences();
             }
             
             // 更新常用工具
-            for (String tool : tools) {
+            for (String tool : safeTools) {
                 existing.toolUsage.merge(tool, 1, Integer::sum);
             }
             
@@ -264,6 +276,7 @@ public class CrossSessionMemoryService {
     }
 
     private String classifyProblem(String problem) {
+        if (problem == null || problem.isBlank()) return "other";
         String lower = problem.toLowerCase();
         if (lower.contains("cpu") || lower.contains("进程")) return "performance";
         if (lower.contains("memory") || lower.contains("内存")) return "memory";

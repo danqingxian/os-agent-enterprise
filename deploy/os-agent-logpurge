@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+os-agent-logpurge —— 归档日志清理的受控 helper（以 root 执行）。
+
+为什么需要它：/var/log 属 root，运行账户没有写权限（这是对的）。但赛题场景要求
+Agent 能在审批后清理占满磁盘的大日志。若为此给运行账户放开 /var/log 写权限，
+或给它一条 `rm` 的 sudo 授权，等于把"删除任意系统文件"的能力交出去。
+
+因此改成"固定程序 + 程序内部再校验"：sudoers 只允许运行本程序，本程序自己
+把可删除范围收紧到"已轮转、非数据库、非活跃"的日志文件。即使调用方被攻破，
+它能让 root 做的事也只有"删掉一个符合归档日志形态的文件"。
+
+用法：
+  os-agent-logpurge --stat   /var/log/messages-20260806
+  os-agent-logpurge --delete /var/log/messages-20260806
+输出：单行 JSON。退出码 0 成功，2 拒绝，1 失败。
+"""
+import json
+import os
+import re
+import sys
+
+LOG_ROOT = "/var/log/"
+# 已轮转日志：name-YYYYMMDD[.gz] / name.N[.gz] / name.gz
+ROTATED = (
+    re.compile(r"^[A-Za-z0-9._-]+-\d{8}(\.(gz|xz|zst|bz2))?$"),
+    re.compile(r"^[A-Za-z0-9._-]+\.\d+(\.(gz|xz|zst|bz2))?$"),
+    re.compile(r"^[A-Za-z0-9._-]+\.(gz|xz|zst|bz2)$"),
+)
+# 数据库/中间件日志一律不碰：即使应用层判断失误，这里也是第二道防线
+DB_MARKERS = ("mysql", "mariadb", "opengauss", "postgres", "pg_", "redis", "mongod", "oracle", "dameng", "kingbase")
+
+
+def fail(reason, code=2):
+    print(json.dumps({"status": "REFUSED" if code == 2 else "FAILED", "reason": reason}, ensure_ascii=False))
+    sys.exit(code)
+
+
+def validate(path):
+    if not path.startswith(LOG_ROOT):
+        fail("仅允许 %s 下的日志文件：%s" % (LOG_ROOT, path))
+    if ".." in path:
+        fail("路径含上跳段：%s" % path)
+    if path != os.path.normpath(path):
+        fail("路径未规范化：%s" % path)
+    name = os.path.basename(path)
+    if not any(p.match(name) for p in ROTATED):
+        fail("只允许清理已轮转的归档日志（如 messages-20260806 / syslog.1.gz），当前：%s" % name)
+    low = name.lower()
+    for marker in DB_MARKERS:
+        if marker in low:
+            fail("数据库/中间件日志禁止删除：%s" % name)
+    if os.path.islink(path):
+        fail("目标是符号链接，拒绝：%s" % path)
+    if os.path.realpath(path) != path:
+        fail("目标解析后路径不一致（可能存在链接逃逸）：%s" % path)
+    if not os.path.isfile(path):
+        fail("目标不存在或不是普通文件：%s" % path)
+    return path
+
+
+def main():
+    if len(sys.argv) != 3 or sys.argv[1] not in ("--stat", "--delete"):
+        fail("用法：os-agent-logpurge --stat|--delete <absolute /var/log path>")
+    action, path = sys.argv[1], sys.argv[2]
+    validate(path)
+    size = os.path.getsize(path)
+    if action == "--stat":
+        print(json.dumps({"status": "SUCCESS", "action": "stat", "path": path, "bytes": size},
+                         ensure_ascii=False))
+        return
+    try:
+        os.remove(path)
+    except OSError as e:
+        fail("删除失败：%s" % e, code=1)
+    print(json.dumps({"status": "SUCCESS", "action": "delete", "path": path, "freedBytes": size},
+                     ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,13 +1,14 @@
 [Unit]
 Description=OS Agent Backend
-After=network-online.target postgresql.service redis.service
+After=network-online.target mysqld.service redis.service
 Wants=network-online.target
 [Service]
 User=ops-agent
 Group=ops-agent
 EnvironmentFile=/etc/os-agent/backend.env
+EnvironmentFile=/etc/os-agent/shared.env
 WorkingDirectory=/opt/os-agent/backend
-ExecStart=/usr/bin/java -jar /opt/os-agent/backend/backend-1.0.0.jar
+ExecStart=/usr/bin/env java -jar /opt/os-agent/backend/backend-1.0.0.jar
 Restart=always
 RestartSec=5
 NoNewPrivileges=true

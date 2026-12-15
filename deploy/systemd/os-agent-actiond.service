@@ -1,0 +1,25 @@
+[Unit]
+Description=OS Agent Privileged Action Daemon
+After=network-online.target
+Wants=network-online.target
+[Service]
+# 特权动作代理跑在维护身份 agent_ops 上。它的全部特权来自 /etc/sudoers.d/os-agent
+# 里逐条精确的授权（固定程序 + 固定子命令 + 固定单元），且只接受类型化动作。
+# 这里不能开 NoNewPrivileges：sudo 依赖 setuid。代价被限制在这个几百行的小程序内，
+# 而不是整个执行器（LLM 输出解析所在的进程）。
+User=agent_ops
+Group=agent_ops
+EnvironmentFile=-/etc/os-agent/actiond.env
+EnvironmentFile=/etc/os-agent/shared.env
+WorkingDirectory=/opt/os-agent/actiond
+ExecStart=/usr/bin/env python3 /opt/os-agent/actiond/actiond.py
+Restart=always
+RestartSec=5
+UMask=0077
+NoNewPrivileges=false
+ProtectHome=read-only
+ProtectKernelTunables=true
+ProtectKernelModules=true
+LockPersonality=true
+[Install]
+WantedBy=multi-user.target

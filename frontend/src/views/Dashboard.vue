@@ -23,7 +23,7 @@
       </div>
     </div>
 
-    <div class="kpi-grid">
+    <div class="kpi-grid" v-loading="loading">
       <div class="kpi-card">
         <div class="card-content">
           <div class="info">
@@ -54,7 +54,7 @@
         <div class="card-content">
           <div class="info">
             <span class="label">告警节点</span>
-            <span class="value" :style="{ color: kpi.alertNodes > 0 ? '#ef4444' : 'inherit' }">{{ kpi.alertNodes }}</span>
+            <span class="value" :style="{ color: kpi.alertNodes > 0 ? '#f45050' : 'inherit' }">{{ kpi.alertNodes }}</span>
             <span class="sub-text">告警率 {{ kpi.alertRate }}%</span>
           </div>
           <div class="icon-wrapper danger">
@@ -108,10 +108,13 @@
 
     <div class="main-content">
       <div>
-        <el-card class="glass-card">
+        <el-card class="glass-card" v-loading="loading">
           <template #header>
             <div class="card-header">
-              <span class="title">节点列表</span>
+              <div style="display:flex;align-items:center">
+                <el-icon style="color:#1677ff;margin-right:6px"><Monitor /></el-icon>
+                <span class="title">节点列表</span>
+              </div>
               <el-input
                 v-model="nodeSearch"
                 placeholder="搜索节点名称 / IP / 标签"
@@ -177,9 +180,9 @@
               <el-table-column prop="load" label="负载(1/5/15)" min-width="135" />
               <el-table-column label="操作" width="180">
                 <template #default="s">
-                  <el-button link type="primary" @click="showNodeDetail(s.row)">详情</el-button>
-                  <el-button link type="primary" @click="testNodeConnection(s.row)">测试</el-button>
-                  <el-button link type="danger" @click="confirmDeleteNode(s.row)">删除</el-button>
+                  <el-button link type="primary" @click="showNodeDetail(s.row)"><el-icon><View /></el-icon>详情</el-button>
+                  <el-button link type="primary" @click="testNodeConnection(s.row)"><el-icon><Connection /></el-icon>测试</el-button>
+                  <el-button link type="danger" @click="confirmDeleteNode(s.row)"><el-icon><Delete /></el-icon>删除</el-button>
                 </template>
               </el-table-column>
             </el-table>
@@ -192,44 +195,44 @@
               :page-size="nodePageSize"
               v-model:current-page="nodePage"
               :page-sizes="[5, 10, 20]"
-              @size-change="nodePageSize = $event"
+              @size-change="nodePageSize = $event; nodePage = 1"
             />
           </div>
         </el-card>
 
         <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-top: 20px;">
-          <el-card class="glass-card">
+          <el-card class="glass-card" v-loading="loading">
             <template #header>
-              <span class="title">节点状态分布</span>
-            </template>
-            <div style="display: flex; align-items: center; gap: 30px;">
-              <div class="donut-chart" :style="{ background: donutGradient }">
-                <div class="inner-content">
-                  <span class="percentage">{{ kpi.totalNodes }}</span>
-                  <span class="label">总节点数</span>
+              <div class="card-header">
+                <div style="display:flex;align-items:center">
+                  <el-icon style="color:#1677ff;margin-right:6px"><PieChart /></el-icon>
+                  <span class="title">节点状态分布</span>
                 </div>
               </div>
+            </template>
+            <div style="display: flex; align-items: center; gap: 30px;">
+              <DonutChart :data="nodeDonutData" :centerText="String(kpi.totalNodes)" centerSub="总节点数" style="width:120px;height:120px;flex-shrink:0"/>
               <div class="legend-list">
                 <div class="legend-item">
-                  <span class="legend-dot" style="background: #10b981;"></span>
+                  <span class="legend-dot" style="background: #20b26b;"></span>
                   <span class="legend-label">在线</span>
                   <span class="legend-value">{{ kpi.onlineNodes }} ({{ kpi.healthRate }}%)</span>
                 </div>
                 <div class="legend-item">
-                  <span class="legend-dot" style="background: #3b82f6;"></span>
+                  <span class="legend-dot" style="background: #1677ff;"></span>
                   <span class="legend-label">离线</span>
                   <span class="legend-value">{{ kpi.offlineNodes }} ({{ kpi.alertRate }}%)</span>
                 </div>
                 <div class="legend-item">
-                  <span class="legend-dot" style="background: #ef4444;"></span>
+                  <span class="legend-dot" style="background: #f45050;"></span>
                   <span class="legend-label">不可用</span>
-                  <span class="legend-value">{{ kpi.unavailableNodes }} (0%)</span>
+                  <span class="legend-value">{{ kpi.unavailableNodes }} ({{ kpi.totalNodes > 0 ? ((kpi.unavailableNodes / kpi.totalNodes) * 100).toFixed(0) + '%' : '0%' }})</span>
                 </div>
               </div>
             </div>
           </el-card>
 
-          <el-card class="glass-card">
+          <el-card class="glass-card" v-loading="loading">
             <template #header>
               <div class="card-header">
                 <span class="title">节点拓扑图</span>
@@ -240,12 +243,13 @@
             </template>
             <div class="topology-view" :style="{ height: topoExpanded ? '280px' : '180px' }">
               <div class="connection-lines">
-                <div class="line line-h"></div>
-                <div class="line line-v" style="left: 20%;"></div>
-                <div class="line line-v" style="left: 50%;"></div>
-                <div class="line line-v" style="left: 80%;"></div>
+                <div class="line line-h"><i class="flow-dot"></i></div>
+                <div class="line line-v" :style="topoLineStyle(0)"><i class="flow-dot"></i></div>
+                <div class="line line-v" :style="topoLineStyle(1)"><i class="flow-dot"></i></div>
+                <div class="line line-v" :style="topoLineStyle(2)"><i class="flow-dot"></i></div>
               </div>
               <div class="top-node control-node">
+                <span class="node-status on"></span>
                 <span class="node-name">控制节点</span>
                 <span class="node-ip">{{ controlNodeIp }}</span>
               </div>
@@ -255,22 +259,27 @@
                 :class="['top-node', 'worker-node', { offline: n.status === '离线' || n.status === 'OFFLINE' }]"
                 :style="getTopoPosition(i)"
               >
+                <span class="node-status" :class="{ off: n.status === '离线' || n.status === 'OFFLINE' }"></span>
                 <span class="node-name">{{ (n.name || n.node_name) || 'node-0' + (i + 1) }}</span>
                 <span class="node-ip">{{ n.ip || n.host }}</span>
               </div>
+              <span v-if="nodeRows.length > 3" class="topo-more">+{{ nodeRows.length - 3 }} 个节点</span>
             </div>
           </el-card>
         </div>
 
-        <el-card class="glass-card" style="margin-top: 20px;">
+        <el-card class="glass-card" style="margin-top: 20px;" v-loading="loading">
           <template #header>
             <div class="card-header">
-              <span class="title">节点告警列表</span>
+              <div style="display:flex;align-items:center">
+                <el-icon style="color:#1677ff;margin-right:6px"><Warning /></el-icon>
+                <span class="title">节点告警列表</span>
+              </div>
               <el-button link type="primary" @click="$router.push('/audit')">查看全部</el-button>
             </div>
           </template>
           <div class="table-container">
-            <el-table :data="alertRows.slice(0, paginatedAlerts)" height="180">
+            <el-table :data="visibleAlerts" height="180">
               <el-table-column prop="level" label="告警级别" width="100">
                 <template #default="s">
                   <span :class="['status-badge', getAlertLevelClass(s.row.level)]">
@@ -290,11 +299,8 @@
                   </span>
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="120">
+              <el-table-column label="操作" width="80">
                 <template #default="s">
-                  <el-button link type="primary" @click="handleAlert(s.row)">
-                    {{ s.row.status === '未处理' ? '处理' : '查看' }}
-                  </el-button>
                   <el-button link type="primary" @click="showAlertDetail(s.row)">详情</el-button>
                 </template>
               </el-table-column>
@@ -304,20 +310,20 @@
       </div>
 
       <aside class="sidebar-section">
-        <el-card class="glass-card">
+        <el-card class="glass-card" v-loading="loading">
           <template #header>
-            <span class="title">系统健康状态</span>
-          </template>
-          <div style="display: flex; align-items: center; gap: 22px;">
-            <div class="donut-chart" :style="{ background: healthGradient }">
-              <div class="inner-content">
-                <span class="percentage">{{ kpi.healthRate }}%</span>
-                <span class="label">健康度</span>
+            <div class="card-header">
+              <div style="display:flex;align-items:center">
+                <el-icon style="color:#1677ff;margin-right:6px"><CircleCheck /></el-icon>
+                <span class="title">系统健康状态</span>
               </div>
             </div>
+          </template>
+          <div style="display: flex; align-items: center; gap: 22px;">
+            <DonutChart :data="healthDonutData" :centerText="`${kpi.healthRate}%`" centerSub="健康度" style="width:120px;height:120px;flex-shrink:0"/>
             <div class="legend-list">
               <div class="legend-item">
-                <span class="legend-dot" style="background: #10b981;"></span>
+                <span class="legend-dot" style="background: #20b26b;"></span>
                 <span class="legend-label">健康</span>
                 <span class="legend-value">{{ kpi.onlineNodes }}</span>
               </div>
@@ -327,7 +333,7 @@
                 <span class="legend-value">{{ kpi.alertNodes }}</span>
               </div>
               <div class="legend-item">
-                <span class="legend-dot" style="background: #ef4444;"></span>
+                <span class="legend-dot" style="background: #f45050;"></span>
                 <span class="legend-label">异常</span>
                 <span class="legend-value">{{ kpi.unavailableNodes }}</span>
               </div>
@@ -335,14 +341,20 @@
           </div>
         </el-card>
 
-        <el-card class="glass-card">
+        <el-card class="glass-card" v-loading="loading">
           <template #header>
             <div class="card-header">
-              <span class="title">告警统计</span>
-              <el-button link type="primary" @click="$router.push('/audit')">查看全部 ›</el-button>
+              <div style="display:flex;align-items:center">
+                <el-icon style="color:#1677ff;margin-right:6px"><Bell /></el-icon>
+                <span class="title">告警统计</span>
+              </div>
+              <el-button link type="primary" @click="$router.push('/audit')">
+                查看全部
+                <el-icon style="font-size:12px;vertical-align:middle"><ArrowRight /></el-icon>
+              </el-button>
             </div>
           </template>
-          <el-tabs v-model="alertTab" @tab-change="onAlertTabChange">
+          <el-tabs v-model="alertTab">
             <el-tab-pane label="今日" name="today" />
             <el-tab-pane label="近7天" name="7" />
             <el-tab-pane label="近30天" name="30" />
@@ -354,11 +366,11 @@
             </div>
             <div>
               <div class="small muted">未处理</div>
-              <h2 style="color: #ef4444;">{{ alertStats.unhandled }}</h2>
+              <h2 style="color: #f45050;">{{ alertStats.unhandled }}</h2>
             </div>
             <div>
               <div class="small muted">已处理</div>
-              <h2 style="color: #10b981;">{{ alertStats.handled }}</h2>
+              <h2 style="color: #20b26b;">{{ alertStats.handled }}</h2>
             </div>
           </div>
           <div style="margin-top: 16px;">
@@ -374,16 +386,19 @@
             </div>
             <div class="progress-row">
               <span>信息</span>
-              <div class="bar"><span :style="{ width: alertStats.infoPct + '%' }"></span></div>
+              <div class="bar green"><span :style="{ width: alertStats.infoPct + '%' }"></span></div>
               <span>{{ alertStats.info }}</span>
             </div>
           </div>
         </el-card>
 
-        <el-card class="glass-card">
+        <el-card class="glass-card" v-loading="loading">
           <template #header>
             <div class="card-header">
-              <span class="title">资源使用趋势（平均值）</span>
+              <div style="display:flex;align-items:center">
+                <el-icon style="color:#1677ff;margin-right:6px"><TrendCharts /></el-icon>
+                <span class="title">资源使用趋势（平均值）</span>
+              </div>
               <el-select v-model="trendRange" style="width: 120px;">
                 <el-option label="近24小时" value="24h" />
                 <el-option label="近7天" value="7d" />
@@ -444,9 +459,17 @@
           <el-descriptions-item label="负载">{{ detailNode.load || '-' }}</el-descriptions-item>
         </el-descriptions>
         <div style="margin-top: 16px;">
-          <el-button type="primary" @click="testNodeConnection(detailNode)" :loading="testingNode">测试连通性</el-button>
-          <span v-if="testResult" :class="['status-badge', testResult.ok ? 'status-success' : 'status-danger']" style="margin-left: 12px;">
-            {{ testResult.ok ? '✓ 连通正常 (' + testResult.latency + 'ms)' : '✗ 不可达' }}
+          <el-button type="primary" @click="testNodeConnection(detailNode)" :loading="testingNode">
+            <el-icon><Connection /></el-icon>
+            测试连通性
+          </el-button>
+          <span v-if="testResult && testResult.ok" class="status-badge status-success" style="margin-left: 12px;">
+            <el-icon style="vertical-align: middle;"><CircleCheck /></el-icon>
+            连通正常 ({{ testResult.latency }}ms)
+          </span>
+          <span v-else-if="testResult && !testResult.ok" class="status-badge status-danger" style="margin-left: 12px;">
+            <el-icon style="vertical-align: middle;"><CircleClose /></el-icon>
+            不可达
           </span>
         </div>
       </template>
@@ -472,7 +495,6 @@
       </template>
       <template #footer>
         <el-button @click="showAlertDetailDialog = false">关闭</el-button>
-        <el-button v-if="alertDetail?.status === '未处理'" type="primary" @click="handleAlert(alertDetail)">标记已处理</el-button>
       </template>
     </el-dialog>
 
@@ -494,10 +516,11 @@
               :type="agentStatus.active ? 'warning' : 'primary'"
               @click="toggleProactiveMode"
             >
+              <el-icon><Switch /></el-icon>
               {{ agentStatus.active ? '切换为辅助模式' : '激活主动模式' }}
             </el-button>
-            <el-button @click="triggerInspection">执行巡检</el-button>
-            <el-button @click="triggerOptimize">自我优化</el-button>
+            <el-button @click="triggerInspection"><el-icon><Aim /></el-icon>执行巡检</el-button>
+            <el-button @click="triggerOptimize"><el-icon><MagicStick /></el-icon>自我优化</el-button>
           </div>
         </div>
 
@@ -510,7 +533,7 @@
             </div>
             <div class="ar-row">
               <span>健康节点</span>
-              <span style="color: #10b981;">{{ agentStatus.inspectionReport.healthy }}</span>
+              <span style="color: #20b26b;">{{ agentStatus.inspectionReport.healthy }}</span>
             </div>
             <div class="ar-row">
               <span>告警节点</span>
@@ -518,7 +541,7 @@
             </div>
             <div class="ar-row">
               <span>异常节点</span>
-              <span style="color: #ef4444;">{{ agentStatus.inspectionReport.critical }}</span>
+              <span style="color: #f45050;">{{ agentStatus.inspectionReport.critical }}</span>
             </div>
           </div>
         </div>
@@ -544,7 +567,9 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { api } from '../api';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import { Monitor, PieChart, Warning, CircleCheck, CircleClose, Bell, TrendCharts, Grid, Tickets, Refresh, Plus, Cpu, FullScreen, ArrowRight, Connection, Switch, Aim, MagicStick, View, Delete } from '@element-plus/icons-vue';
 import ResourceTrendChart from '../components/ResourceTrendChart.vue';
+import DonutChart from '../components/DonutChart.vue';
 import './Dashboard.scss';
 
 const loading = ref(false);
@@ -578,14 +603,10 @@ const agentStatus = ref({
 
 const newNode = ref({ name: '', host: '', arch: 'LoongArch', os: 'Kylin V11', account: 'ops_ro' });
 const refreshTimer = ref<number | null>(null);
-const controlNodeIp = ref('127.0.0.1');
+const controlNodeIp = computed(() => nodeRows.value[0]?.ip || nodeRows.value[0]?.host || '--');
 
 // 趋势数据（从后端 API 获取）
-const trendData = ref<{ cpu: number[]; mem: number[]; disk: number[] }>({
-  cpu: [20, 22, 18, 24, 19, 21, 23, 17, 20, 22, 19, 21],
-  mem: [48, 52, 46, 54, 49, 51, 47, 53, 48, 50, 52, 49],
-  disk: [75, 78, 72, 80, 74, 77, 81, 73, 76, 79, 75, 78]
-});
+const trendData = ref<{ cpu: number[]; mem: number[]; disk: number[] }>({ cpu: [], mem: [], disk: [] });
 
 // 加载趋势数据
 async function loadTrendData() {
@@ -614,17 +635,33 @@ const filteredNodes = computed(() => {
   return list;
 });
 
-const paginatedAlerts = computed(() => {
-  if (alertTab.value === '7') return alertRows.value.length;
-  if (alertTab.value === '30') return alertRows.value.length;
-  return 2;
-});
+/** 按告警时间范围（今日/近7天/近30天）过滤告警列表 */
+function filterAlertsByRange(list: any[]) {
+  const tab = alertTab.value;
+  const now = new Date();
+  let cutoff = 0;
+  if (tab === 'today') {
+    cutoff = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  } else if (tab === '7') {
+    cutoff = now.getTime() - 7 * 24 * 3600 * 1000;
+  } else {
+    cutoff = now.getTime() - 30 * 24 * 3600 * 1000;
+  }
+  return list.filter((a) => {
+    if (!a.time) return true;
+    const t = new Date(String(a.time).replace('T', ' ')).getTime();
+    return Number.isNaN(t) || t >= cutoff;
+  });
+}
+
+/** 当前时间范围下可见的告警 */
+const visibleAlerts = computed(() => filterAlertsByRange(alertRows.value));
 
 const kpi = computed(() => {
   const nodes = nodeRows.value;
   const online = nodes.filter(n => n.status === '在线' || n.status === 'ONLINE').length;
   const offline = nodes.filter(n => n.status === '离线' || n.status === 'OFFLINE').length;
-  const alert = nodes.filter(n => n.tag === '告警' || n.status === '离线' || n.status === 'OFFLINE').length;
+  const alert = nodes.filter(n => n.tag === '告警').length;
   const total = nodes.length;
   const healthRate = total > 0 ? Math.round((online / total) * 100 * 10) / 10 : 0;
   const alertRate = total > 0 ? Math.round((alert / total) * 100 * 10) / 10 : 0;
@@ -633,24 +670,25 @@ const kpi = computed(() => {
     return parseFloat(parts[0]) || 0;
   });
   const avgLoad = loads.length > 0 ? (loads.reduce((a, b) => a + b, 0) / loads.length).toFixed(2) : '0.00';
-  return { totalNodes: total, onlineNodes: online, offlineNodes: offline, alertNodes: alert, unavailableNodes: 0, healthRate, alertRate, runningTasks: dashSummary.value.runningTasks ?? 5, totalRuns: dashSummary.value.totalRuns ?? 128, avgLoad, loadTrend: dashSummary.value.loadTrend || '较昨日 -12.3%' };
+  return { totalNodes: total, onlineNodes: online, offlineNodes: offline, alertNodes: alert, unavailableNodes: 0, healthRate, alertRate, runningTasks: dashSummary.value.runningTasks ?? 0, totalRuns: dashSummary.value.totalRuns ?? 0, avgLoad, loadTrend: dashSummary.value.loadTrend || '--' };
 });
 
-const healthGradient = computed(() => {
-  const h = kpi.value.healthRate;
-  const a = kpi.value.alertRate;
-  const r = 100 - h - a;
-  return `conic-gradient(#10b981 0 ${h}%,#f59e0b ${h}% ${h + a}%,#ef4444 ${h + a}% 100%)`;
-});
+// 节点状态分布（在线 / 离线 / 不可用）
+const nodeDonutData = computed(() => [
+  { name: '在线', value: kpi.value.onlineNodes, color: '#20b26b' },
+  { name: '离线', value: kpi.value.offlineNodes, color: '#1677ff' },
+  { name: '不可用', value: kpi.value.unavailableNodes, color: '#f45050' }
+]);
 
-const donutGradient = computed(() => {
-  const h = kpi.value.healthRate;
-  const a = kpi.value.alertRate;
-  return `conic-gradient(#10b981 0 ${h}%,#3b82f6 ${h}% ${h + a}%,#ef4444 ${h + a}% 100%)`;
-});
+// 系统健康状态（健康 / 告警 / 异常）
+const healthDonutData = computed(() => [
+  { name: '健康', value: kpi.value.healthRate, color: '#20b26b' },
+  { name: '告警', value: kpi.value.alertRate, color: '#f59e0b' },
+  { name: '异常', value: Math.max(0, 100 - kpi.value.healthRate - kpi.value.alertRate), color: '#f45050' }
+]);
 
 const alertStats = computed(() => {
-  const all = alertRows.value;
+  const all = filterAlertsByRange(alertRows.value);
   const severe = all.filter(a => a.level === '严重').length;
   const warning = all.filter(a => a.level === '警告').length;
   const info = all.filter(a => a.level === '信息').length;
@@ -659,10 +697,6 @@ const alertStats = computed(() => {
   const max = Math.max(severe, warning, info, 1);
   return { total, unhandled, handled: total - unhandled, severe, warning, info, severePct: Math.round((severe / max) * 100), warningPct: Math.round((warning / max) * 100), infoPct: Math.round((info / max) * 100) };
 });
-
-function toPoints(arr: number[]) {
-  return arr.map((v, i) => `${20 + i * (290 / (arr.length - 1 || 1))},${150 - v * 1.35}`).join(' ');
-}
 
 function getStatusClass(row: any) {
   const s = row.status;
@@ -686,17 +720,27 @@ function nodeTagText(row: any) {
   return '未知';
 }
 
+// 拓扑节点弧形分布：两侧低、中间凸起；延迟随序号递增形成先后浮现
+// 节点与连接线共享同一位置常量，放大/收起时严格同步
+const TOPO_POSITIONS = [
+  { left: '16%', bottom: '8%', animationDelay: '0.12s' },
+  { left: '50%', bottom: '20%', animationDelay: '0.24s' },
+  { left: '84%', bottom: '8%', animationDelay: '0.36s' }
+];
+
 function getTopoPosition(index: number) {
-  const positions = [
-    { left: '20%' },
-    { left: '50%' },
-    { left: '80%' }
-  ];
-  return positions[index] || positions[0];
+  return TOPO_POSITIONS[index] || TOPO_POSITIONS[0];
+}
+
+function topoLineStyle(index: number) {
+  const p = TOPO_POSITIONS[index] || TOPO_POSITIONS[0];
+  // 线端伸入节点卡片内部 44px，hover 上浮也不会脱离
+  return { left: p.left, bottom: `calc(${p.bottom} + 44px)` };
 }
 
 async function refreshAll() {
-  loading.value = true;
+  const isFirstLoad = nodeRows.value.length === 0;
+  if (isFirstLoad) loading.value = true;
   try {
     const dashR: any = await api.dashboard();
     if (dashR?.data) {
@@ -729,12 +773,11 @@ async function refreshAll() {
     await loadAgentStatus();
     await loadTrendData();
 
-    ElMessage.success('数据已刷新');
+    if (isFirstLoad) ElMessage.success('数据已刷新');
   } catch {
-    nodeRows.value = [];
-    alertRows.value = [];
+    ElMessage.error('节点数据加载失败');
   }
-  loading.value = false;
+  finally { loading.value = false; }
 }
 
 async function loadAgentStatus() {
@@ -844,7 +887,7 @@ async function testNodeConnection(node: any) {
   testResult.value = null;
   try {
     const r: any = await api.testNode(node.id);
-    testResult.value = { ok: true, latency: r?.data?.latencyMs || r?.latencyMs || 12 };
+    testResult.value = { ok: true, latency: r?.data?.latencyMs ?? r?.latencyMs ?? '-' };
     ElMessage.success('连通性测试通过');
   } catch {
     testResult.value = { ok: false, latency: 0 };
@@ -878,13 +921,6 @@ async function confirmDeleteNode(node: any) {
   }
 }
 
-function handleAlert(alert: any) {
-  if (alert.status === '未处理') {
-    alert.status = '已处理';
-    ElMessage.success('告警已标记为已处理');
-  }
-}
-
 function showAlertDetail(alert: any) {
   alertDetail.value = alert;
   showAlertDetailDialog.value = true;
@@ -893,8 +929,6 @@ function showAlertDetail(alert: any) {
 function onFilterChange() {
   nodePage.value = 1;
 }
-function onAlertTabChange() { }
-
 // 监听时间范围变化，重新加载趋势数据
 watch(trendRange, () => {
   loadTrendData();

@@ -1,64 +1,66 @@
 package com.osagent.backend.service;
 
+import com.osagent.backend.db.Db;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
 
+/**
+ * 指标趋势服务
+ * 全部基于真实采集的 node_metrics 数据，不再生成模拟曲线。
+ */
 @Service
 public class MetricsService {
+
+    private static final Logger log = LoggerFactory.getLogger(MetricsService.class);
+
+    private final NodeMetricsService nodeMetrics;
+    private final Db db;
+
+    public MetricsService(NodeMetricsService nodeMetrics, Db db) {
+        this.nodeMetrics = nodeMetrics;
+        this.db = db;
+    }
 
     /**
      * 获取指标趋势数据
      * @param range 时间范围：24h, 7d, 30d
-     * @return 趋势数据
+     * @return 真实历史趋势（cpu/mem/disk + 时间标签），无数据时返回空数组
      */
     public Map<String, Object> getTrendData(String range) {
-        Map<String, Object> result = new HashMap<>();
-        
-        // 根据时间范围确定数据点数
-        int points;
-        String[] labels;
-        
-        switch (range) {
-            case "7d":
-                points = 7;
-                labels = new String[]{"1天前", "2天前", "3天前", "4天前", "5天前", "6天前", "今天"};
-                break;
-            case "30d":
-                points = 12;
-                labels = new String[]{"30天前", "25天前", "20天前", "15天前", "10天前", "5天前", "今天"};
-                break;
-            default: // 24h
-                points = 12;
-                labels = new String[]{"24h前", "20h前", "16h前", "12h前", "8h前", "4h前", "现在"};
+        Map<String, Object> result = new LinkedHashMap<>();
+        List<Double> cpu = new ArrayList<>();
+        List<Double> mem = new ArrayList<>();
+        List<Double> disk = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        try {
+            Long nodeId = db.opt("select id from nodes order by id asc limit 1")
+                    .map(r -> ((Number) r.get("id")).longValue()).orElse(null);
+            if (nodeId != null) {
+                Map<String, List<Double>> trends = nodeMetrics.getTrendData(nodeId, range);
+                cpu.addAll(trends.getOrDefault("cpu", Collections.emptyList()));
+                mem.addAll(trends.getOrDefault("memory", Collections.emptyList()));
+                disk.addAll(trends.getOrDefault("disk", Collections.emptyList()));
+            }
+            // 基于真实采样点生成相对时间标签（不伪造数据点）
+            int n = Math.max(cpu.size(), Math.max(mem.size(), disk.size()));
+            for (int i = 0; i < n; i++) {
+                int back = n - i;
+                labels.add(back <= 1 ? "现在"
+                        : back <= 60 ? back + "分钟前"
+                        : back <= 1440 ? (back / 60) + "小时前"
+                        : (back / 1440) + "天前");
+            }
+        } catch (Exception e) {
+            log.warn("加载真实趋势数据失败: {}", e.getMessage());
         }
-        
-        // 生成更真实的模拟数据（模拟波动）
-        result.put("cpu", generateRealisticData(points, 20, 30, 5));
-        result.put("mem", generateRealisticData(points, 45, 55, 8));
-        result.put("disk", generateRealisticData(points, 70, 85, 3));
+        result.put("cpu", cpu);
+        result.put("mem", mem);
+        result.put("disk", disk);
         result.put("labels", labels);
-        result.put("source", "simulated");
-        
+        result.put("source", "database");
         return result;
-    }
-    
-    private List<Integer> generateRealisticData(int points, int baseMin, int baseMax, int variance) {
-        Random random = new Random();
-        List<Integer> data = new ArrayList<>();
-        int base = baseMin + random.nextInt(baseMax - baseMin);
-        int current = base;
-        
-        for (int i = 0; i < points; i++) {
-            // 模拟平滑波动，相邻数据点差异较小
-            int delta = random.nextInt(variance * 2) - variance;
-            current = Math.max(baseMin - 5, Math.min(baseMax + 5, current + delta));
-            data.add(current);
-        }
-        
-        // 确保最后一个数据点接近当前值
-        data.set(data.size() - 1, base);
-        
-        return data;
     }
 }

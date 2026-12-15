@@ -4,7 +4,10 @@
 .audit-page {
   padding: 20px;
   min-height: calc(100vh - 64px);
-  background: linear-gradient(135deg, #f5f7fa 0%, #e4e8ec 100%);
+  background:
+    radial-gradient(56rem 38rem at 88% -6%, rgba(57, 198, 232, 0.13), transparent 62%),
+    radial-gradient(48rem 34rem at -6% 18%, rgba(22, 119, 255, 0.1), transparent 58%),
+    linear-gradient(160deg, #f3f8fe 0%, #f7fbff 55%, #edf5ff 100%);
 }
 
 // 标签切换
@@ -26,13 +29,13 @@
     border-radius: 10px;
     font-size: 14px;
     font-weight: 500;
-    color: #6b7280;
+    color: #627d92;
     cursor: pointer;
-    transition: all 0.3s ease;
+    transition: color 0.3s ease, background-color 0.3s ease, box-shadow 0.3s ease;
     text-align: center;
 
     &:hover {
-      color: #374151;
+      color: #294861;
       background: rgba(255, 255, 255, 0.6);
     }
 
@@ -83,7 +86,7 @@
     .card-title {
       font-size: 16px;
       font-weight: 600;
-      color: #1f2937;
+      color: #102a43;
 
       .count {
         color: #1677ff;
@@ -110,7 +113,7 @@
     .card-title {
       font-size: 15px;
       font-weight: 600;
-      color: #1f2937;
+      color: #102a43;
       margin-bottom: 16px;
       display: flex;
       align-items: center;
@@ -140,7 +143,7 @@
   border-radius: 16px;
   padding: 16px;
   text-align: center;
-  transition: all 0.3s ease;
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
 
   &:hover {
     transform: translateY(-2px);
@@ -149,29 +152,29 @@
 
   .stat-label {
     font-size: 12px;
-    color: #6b7280;
+    color: #627d92;
     margin-bottom: 8px;
   }
 
   .stat-value {
     font-size: 28px;
     font-weight: 700;
-    color: #1f2937;
+    color: #102a43;
     line-height: 1;
     margin-bottom: 6px;
   }
 
   .stat-trend {
     font-size: 11px;
-    color: #10b981;
+    color: #20b26b;
 
     &.negative {
-      color: #ef4444;
+      color: #f45050;
     }
   }
 
   &.red .stat-value {
-    color: #ef4444;
+    color: #f45050;
   }
 }
 
@@ -186,7 +189,7 @@
   .card-title {
     font-size: 15px;
     font-weight: 600;
-    color: #1f2937;
+    color: #102a43;
     margin-bottom: 16px;
   }
 }
@@ -199,14 +202,14 @@
 
   .risk-label {
     font-size: 13px;
-    color: #6b7280;
+    color: #627d92;
     width: 40px;
   }
 
   .risk-bar {
     flex: 1;
     height: 8px;
-    background: #e5e7eb;
+    background: #e7edf6;
     border-radius: 4px;
     overflow: hidden;
 
@@ -221,14 +224,14 @@
   .risk-value {
     font-size: 13px;
     font-weight: 600;
-    color: #1f2937;
+    color: #102a43;
     width: 30px;
     text-align: right;
   }
 
-  &.high .risk-bar span { background: linear-gradient(90deg, #ef4444, #f87171); }
+  &.high .risk-bar span { background: linear-gradient(90deg, #f45050, #ff8f8f); }
   &.medium .risk-bar span { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
-  &.low .risk-bar span { background: linear-gradient(90deg, #10b981, #34d399); }
+  &.low .risk-bar span { background: linear-gradient(90deg, #20b26b, #48d597); }
 }
 
 // 最近拦截
@@ -242,7 +245,7 @@
   .card-title {
     font-size: 15px;
     font-weight: 600;
-    color: #1f2937;
+    color: #102a43;
     margin-bottom: 16px;
     display: flex;
     justify-content: space-between;
@@ -255,8 +258,8 @@
   justify-content: space-between;
   align-items: flex-start;
   padding: 12px;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
+  background: linear-gradient(135deg, rgba(255, 236, 236, 0.85), rgba(255, 250, 250, 0.9));
+  border: 1px solid rgba(244, 80, 80, 0.25);
   border-radius: 10px;
   margin-bottom: 10px;
 
@@ -264,18 +267,18 @@
 
   .alert-content {
     font-size: 13px;
-    color: #991b1b;
+    color: #a12b2b;
 
     .alert-node {
       font-size: 11px;
-      color: #b91c1c;
+      color: #c0392b;
       margin-top: 4px;
     }
   }
 
   .alert-time {
     font-size: 11px;
-    color: #dc2626;
+    color: #c0392b;
     white-space: nowrap;
   }
 }
@@ -291,7 +294,7 @@
   .card-title {
     font-size: 15px;
     font-weight: 600;
-    color: #1f2937;
+    color: #102a43;
     margin-bottom: 16px;
   }
 }
@@ -301,21 +304,21 @@
   justify-content: space-between;
   align-items: center;
   padding: 8px 0;
-  border-bottom: 1px solid #f3f4f6;
+  border-bottom: 1px solid #eef3fa;
 
   &:last-of-type { border-bottom: none; }
 
   .storage-label {
     font-size: 13px;
-    color: #6b7280;
+    color: #627d92;
   }
 
   .storage-value {
     font-size: 13px;
     font-weight: 600;
-    color: #1f2937;
+    color: #102a43;
 
-    &.success { color: #10b981; }
+    &.success { color: #20b26b; }
     &.warning { color: #f59e0b; }
   }
 }

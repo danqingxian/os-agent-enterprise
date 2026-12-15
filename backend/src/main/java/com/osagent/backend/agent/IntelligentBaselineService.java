@@ -4,6 +4,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Autowired;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.*;
 
@@ -15,11 +17,10 @@ import java.util.*;
 @Service
 public class IntelligentBaselineService {
 
-    @Autowired
-    private JdbcTemplate jdbc;
+    private static final Logger log = LoggerFactory.getLogger(IntelligentBaselineService.class);
 
     @Autowired
-    private MetricsHistoryRepository metricsHistory;
+    private JdbcTemplate jdbc;
 
     // 默认阈值配置
     private static final Map<String, Double> DEFAULT_THRESHOLDS = Map.of(
@@ -196,17 +197,18 @@ public class IntelligentBaselineService {
             String metricType = parts[0];
             String field = parts.length > 1 ? parts[1] : "usage";
             
-            List<Map<String, Object>> metrics = metricsHistory.getMetricsByTimeRange(nodeId, metricType, startTime, endTime);
-            
-            for (Map<String, Object> m : metrics) {
-                try {
-                    String jsonData = (String) m.get("metric_data");
-                    Map<String, Object> data = parseSimpleJson(jsonData);
-                    Object val = data.get(field);
-                    if (val instanceof Number) {
-                        values.add(((Number) val).doubleValue());
-                    }
-                } catch (Exception ignored) {}
+            // 直接用 MySQL JSON_EXTRACT 取值，避免 Java 侧解析 JSON
+            String sql = "SELECT CAST(JSON_EXTRACT(metric_data, CONCAT('$.', ?)) AS DOUBLE) as val " +
+                         "FROM metrics_history " +
+                         "WHERE node_id = ? AND metric_type = ? " +
+                         "AND collected_at >= FROM_UNIXTIME(?) AND collected_at <= FROM_UNIXTIME(?) " +
+                         "ORDER BY collected_at ASC";
+            List<Map<String, Object>> rows = jdbc.queryForList(sql, field, nodeId, metricType, startTime / 1000, endTime / 1000);
+            for (Map<String, Object> row : rows) {
+                Object val = row.get("val");
+                if (val instanceof Number) {
+                    values.add(((Number) val).doubleValue());
+                }
             }
         } catch (Exception e) {
             log.warn("获取历史数据失败: {}", e.getMessage());
@@ -214,6 +216,7 @@ public class IntelligentBaselineService {
         return values;
     }
 
+    // parseSimpleJson 保留空实现，防止编译错误（实际实现在后）
     private double calculateMean(List<Double> values) {
         return values.stream().mapToDouble(d -> d).average().orElse(0);
     }

@@ -1,5 +1,6 @@
 server:
-  port: ${BACKEND_PORT:9090}
+  address: ${BACKEND_BIND_ADDRESS:127.0.0.1}
+  port: ${BACKEND_PORT:19090}
   servlet:
     context-path: /api/v1
 spring:
@@ -17,7 +18,7 @@ spring:
       - org.springframework.boot.actuate.autoconfigure.metrics.MetricsAutoConfiguration
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: ${DB_URL:jdbc:mysql://127.0.0.1:3306/osagent}
+    url: ${DB_URL:jdbc:mysql://127.0.0.1:${DB_PORT:3306}/osagent?serverTimezone=UTC&characterEncoding=UTF-8}
     username: ${DB_USERNAME:osagent}
     password: ${DB_PASSWORD}
   flyway:
@@ -27,9 +28,9 @@ spring:
     validate-on-migrate: false
   data:
     redis:
-      host: localhost
-      port: 6379
-      password:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
 management:
   endpoints:
     web:
@@ -39,12 +40,19 @@ management:
     health:
       show-details: when_authorized
 app:
+  version: ${APP_VERSION:1.0.0}
+  build-time: ${APP_BUILD_TIME:unknown}
   jwt:
     secret: ${JWT_SECRET}
-    ttl-minutes: 720
+    ttl-minutes: ${JWT_TTL_MINUTES:720}
+  mcp:
+    # MCP 服务端访问令牌（MCP 客户端用 Authorization: Bearer <token>）。
+    # 留空则只接受系统 JWT。MCP 通道不签发审批票据，因此无论如何都无法经它执行变更动作。
+    access-token: ${MCP_ACCESS_TOKEN:}
   executor:
-    base-url: http://localhost:8090
+    base-url: ${EXECUTOR_BASE_URL:http://127.0.0.1:8090}
     shared-secret: ${EXECUTOR_SHARED_SECRET}
+    approval-token-ttl-seconds: ${EXECUTOR_APPROVAL_TOKEN_TTL_SECONDS:900}
     sandbox: ${EXECUTOR_SANDBOX:local}  # local 或 docker
   agentservice:
     multi-tenant: true
@@ -52,9 +60,11 @@ app:
     provider: ${LLM_PROVIDER:deepseek}
     api-key: ${LLM_API_KEY:}
     base-url: ${LLM_BASE_URL:https://api.deepseek.com}
-    model: ${LLM_MODEL:deepseek-v4-pro}
+    model: ${LLM_MODEL:deepseek-v4-flash}
+    # 单次 LLM 同步调用超时（秒）。deepseek-v4 默认开启思考模式，耗时较长；结构化输出场景会自动关闭思考链
+    timeout-seconds: ${LLM_TIMEOUT_SECONDS:120}
   embedding:
-    provider: ${EMBEDDING_PROVIDER:siliconflow}
+    provider: ${EMBEDDING_PROVIDER:mock}
     api-key: ${SILICONFLOW_API_KEY:}
     base-url: ${SILICONFLOW_BASE_URL:https://api.siliconflow.cn/v1}
     model: ${SILICONFLOW_EMBEDDING_MODEL:Qwen/Qwen3-VL-Embedding-8B}
@@ -72,10 +82,21 @@ app:
   vector:
     db-path: ${VECTOR_DB_PATH:data/h2vectors}
   minio:
-    endpoint: ${MINIO_ENDPOINT:http://127.0.0.1:9000}
+    endpoint: ${MINIO_ENDPOINT:}
     access-key: ${MINIO_ACCESS_KEY:}
     secret-key: ${MINIO_SECRET_KEY:}
     bucket: ${MINIO_BUCKET:wisdom}
+    # 仅在隔离的开发环境中调试自签名证书时按需开启。
+    trust-all: ${MINIO_TRUST_ALL:false}
   safety:
     max-output-bytes: 65536
     policy-version: 2026.05
+  data:
+    retention:
+      metrics-days: 10           # 指标历史保留天数
+      messages-days: 10          # 会话消息保留天数
+      logs-days: 10              # 决策日志保留天数
+      invocations-days: 30      # 工具调用记录保留天数
+      summary-days: 10           # 指标预计算汇总保留天数
+      notifications-days: 10     # 通知保留天数
+      runs-days: 10             # 运行记录保留天数

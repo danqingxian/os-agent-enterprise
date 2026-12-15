@@ -2,7 +2,7 @@
   <div class="knowledge-page">
     <div class="knowledge-layout">
       <aside class="knowledge-sidebar">
-        <el-card>
+        <el-card v-loading="loading">
           <template #header>
             <div class="card-header">
               <span>知识库目录</span>
@@ -29,7 +29,7 @@
       </aside>
       
       <main>
-        <el-card class="overview-card">
+        <el-card class="overview-card" v-loading="loading">
           <template #header>
             <div class="card-header">
               <span class="card-title">知识库总览</span>
@@ -40,7 +40,7 @@
                 <el-button @click="showImportDialog=true" class="toolbar-btn">
                   <el-icon><Upload /></el-icon>导入文档
                 </el-button>
-                <el-button type="primary" @click="showCreateKbDialog=true">创建知识库</el-button>
+                <el-button type="primary" @click="showCreateKbDialog=true"><el-icon><Plus /></el-icon>创建知识库</el-button>
               </span>
             </div>
           </template>
@@ -84,9 +84,9 @@
               <span class="usage-value">{{ storageUsedGB }} GB</span>
               <span class="usage-total">/ {{ storageTotalGB }} GB</span>
             </div>
-            <div class="storage-percent">{{ storagePercent }}%</div>
+            <div class="storage-percent">{{ storagePercent === null ? '未知' : storagePercent + '%' }}</div>
             <div class="storage-bar">
-              <span class="bar-fill" :style="{width: storagePercent + '%'}"></span>
+              <span class="bar-fill" :style="{width: (storagePercent ?? 0) + '%'}"></span>
             </div>
             <div class="storage-details">
               <div class="storage-item">
@@ -105,11 +105,11 @@
                 <span class="item-value">{{ otherStorageGB }} GB</span>
               </div>
             </div>
-            <el-button class="storage-btn" @click="showSpaceDialog=true">空间管理</el-button>
+            <el-button class="storage-btn" @click="showSpaceDialog=true"><el-icon><Box /></el-icon>空间管理</el-button>
           </div>
         </el-card>
 
-        <el-card class="mt16">
+        <el-card class="mt16" v-loading="loading">
           <el-tabs v-model="activeTab">
             <el-tab-pane label="知识库列表" name="kb">
               <template #label>
@@ -188,7 +188,7 @@
                 <el-table-column prop="updated" label="更新时间" width="170"/>
                 <el-table-column label="操作" width="120">
                   <template #default="s">
-                    <el-button link type="primary" @click="reprocessDoc(s.row)">重新处理</el-button>
+                    <el-button link type="primary" @click="reprocessDoc(s.row)"><el-icon><Refresh /></el-icon>重新处理</el-button>
                     <el-button link type="danger" @click="deleteDoc(s.row)">删除</el-button>
                   </template>
                 </el-table-column>
@@ -200,17 +200,12 @@
       </main>
 
       <aside class="side-list">
-        <el-card>
+        <el-card v-loading="loading">
           <template #header>
-            <span>文档类型分布</span>
+            <span style="display:inline-flex;align-items:center;gap:6px"><el-icon style="color:#1677ff"><PieChart /></el-icon>文档类型分布</span>
           </template>
           <div class="donut-container">
-            <div class="donut" :style="{background:docTypeGradient}">
-              <div class="donut-inner">
-                <div class="donut-num">{{ docRows.length }}</div>
-                <div class="donut-label">总文档</div>
-              </div>
-            </div>
+            <DonutChart :data="docTypeData" :centerText="String(docRows.length)" centerSub="总文档" style="width:108px;height:108px;flex-shrink:0"/>
             <div class="donut-legend">
               <div class="legend-row"><span class="dot red"></span><span>PDF</span><b>{{ docTypeCount('PDF') }} ({{ docTypePct('PDF') }}%)</b></div>
               <div class="legend-row"><span class="dot orange"></span><span>Markdown</span><b>{{ docTypeCount('Markdown') }} ({{ docTypePct('Markdown') }}%)</b></div>
@@ -221,9 +216,9 @@
           </div>
         </el-card>
 
-        <el-card>
+        <el-card v-loading="loading">
           <template #header>
-            <span>各知识库命中率</span>
+            <span style="display:inline-flex;align-items:center;gap:6px"><el-icon style="color:#1677ff"><Aim /></el-icon>各知识库命中率</span>
           </template>
           <div class="chart-header">
             <span class="chart-value">{{ kbStats.avgHit }}%</span>
@@ -234,7 +229,7 @@
 
         <el-card>
           <template #header>
-            <span>检索配置</span>
+            <span style="display:inline-flex;align-items:center;gap:6px"><el-icon style="color:#1677ff"><Search /></el-icon>检索配置</span>
           </template>
           <div class="config-list">
             <div class="config-item">
@@ -243,17 +238,17 @@
               <span class="config-value">text-embedding-v3</span>
             </div>
             <div class="config-item">
-              <el-icon style="color:#722ed1"><DataAnalysis /></el-icon>
+              <el-icon style="color:#0e9cc7"><DataAnalysis /></el-icon>
               <span class="config-label">向量维度</span>
               <span class="config-value">1536</span>
             </div>
             <div class="config-item">
-              <el-icon style="color:#52c41a"><Aim /></el-icon>
+              <el-icon style="color:#20b26b"><Aim /></el-icon>
               <span class="config-label">相似度阈值</span>
               <span class="config-value">0.60</span>
             </div>
             <div class="config-item">
-              <el-icon style="color:#fa8c16"><List /></el-icon>
+              <el-icon style="color:#f59e0b"><List /></el-icon>
               <span class="config-label">单次返回条数</span>
               <span class="config-value">10</span>
             </div>
@@ -273,14 +268,6 @@
             <div class="quick-item" @click="showImportDialog=true">
               <el-icon class="quick-icon"><Upload /></el-icon>
               <span class="quick-label">文档导入</span>
-            </div>
-            <div class="quick-item" @click="ElMessage.info('批量导入')">
-              <el-icon class="quick-icon"><FolderAdd /></el-icon>
-              <span class="quick-label">批量导入</span>
-            </div>
-            <div class="quick-item" @click="ElMessage.info('分块设置')">
-              <el-icon class="quick-icon"><SetUp /></el-icon>
-              <span class="quick-label">分块设置</span>
             </div>
             <div class="quick-item" @click="testSearch">
               <el-icon class="quick-icon"><Search /></el-icon>
@@ -404,8 +391,9 @@
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { api } from '../api';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import DonutChart from '../components/DonutChart.vue';
 import * as echarts from 'echarts';
-import { Plus, Search, Folder, Monitor, Collection, Document, DataLine, TrendCharts, Upload, Refresh, Cpu, DataAnalysis, Aim, List, DataBoard, FolderAdd, SetUp, UploadFilled } from '@element-plus/icons-vue';
+import { Plus, Search, Folder, Monitor, Collection, Document, DataLine, TrendCharts, Upload, Refresh, Cpu, DataAnalysis, Aim, List, DataBoard, PieChart, Box, UploadFilled } from '@element-plus/icons-vue';
 
 const loading = ref(false);
 const importing = ref(false);
@@ -420,6 +408,7 @@ const showImportDialog = ref(false);
 const showSearchDialog = ref(false);
 const showSpaceDialog = ref(false);
 const spaceDetail = ref<any>(null);
+const storageDetail = ref<any>(null);  // 存储详情（真实配额/占用），无字段时展示 '-'
 const testQuery = ref('');
 const searched = ref(false);
 const searching = ref(false);
@@ -463,17 +452,34 @@ const storageUsedGB = computed(() => {
   const gb = kbStats.value.storageBytes / (1024 * 1024 * 1024);
   return gb < 0.01 ? (kbStats.value.storageBytes > 0 ? '<0.01' : '0') : gb.toFixed(2);
 });
-const storageTotalGB = computed(() => Math.round(kbStats.value.totalStorageBytes / (1024 * 1024 * 1024)));
+const storageTotalGB = computed(() => {
+  const t = storageDetail.value?.totalStorageBytes ?? kbStats.value.totalStorageBytes ?? 0;
+  if (!t || t <= 0) return '未知';
+  return Math.round(t / (1024 * 1024 * 1024));
+});
 const storagePercent = computed(() => {
-  if (kbStats.value.totalStorageBytes <= 0) return 0;
-  return Math.min(100, Math.round((kbStats.value.storageBytes / kbStats.value.totalStorageBytes) * 1000) / 10);
+  const t = storageDetail.value?.totalStorageBytes ?? kbStats.value.totalStorageBytes ?? 0;
+  if (t <= 0) return null;
+  return Math.min(100, Math.round((kbStats.value.storageBytes / t) * 1000) / 10);
 });
 const vectorStorageGB = computed(() => {
-  // 向量数据通常约为主文档数据的 10-30%
-  const est = kbStats.value.storageBytes * 0.15 / (1024 * 1024 * 1024);
-  return est < 0.01 ? (est > 0 ? '<0.01' : '0') : est.toFixed(2);
+  // 后端无向量字节字段时显示 '-'，不做估算
+  const vb = storageDetail.value?.vectorBytes ?? storageDetail.value?.vectorStorageBytes;
+  if (vb == null || Number(vb) <= 0) return '-';
+  const gb = Number(vb) / (1024 * 1024 * 1024);
+  return gb < 0.01 ? '<0.01' : gb.toFixed(2);
 });
-const otherStorageGB = computed(() => '0');
+const otherStorageGB = computed(() => {
+  // 真实差值：总量 - 文档 - 向量
+  const total = storageDetail.value?.totalStorageBytes ?? kbStats.value.totalStorageBytes;
+  const docs = storageDetail.value?.docBytes ?? kbStats.value.storageBytes;
+  const vectors = storageDetail.value?.vectorBytes ?? storageDetail.value?.vectorStorageBytes;
+  if (!total || total <= 0 || docs == null) return '-';
+  const other = Number(total) - Number(docs) - (vectors ? Number(vectors) : 0);
+  if (other <= 0) return '0';
+  const gb = other / (1024 * 1024 * 1024);
+  return gb < 0.01 ? '<0.01' : gb.toFixed(2);
+});
 
 async function loadKbStats() {
   try {
@@ -498,20 +504,44 @@ async function loadKbStats() {
       totalStorageBytes: 107374182400,
     };
   }
+  loadStorageDetail(); // 存储详情（真实配额/占用）
 }
 
-const docTypeCount = (type: string) => docRows.value.filter(d => d.type === type).length;
+/** 加载存储详情：供总量/向量/其他存储展示真实字段 */
+async function loadStorageDetail() {
+  try {
+    const r: any = await api.storageDetail();
+    if (r?.data) storageDetail.value = r.data;
+  } catch { /* 失败时保持 null，展示 '-' */ }
+}
+
+function normalizeDocType(t: any): string {
+  if (t == null || t === '') return '其他';
+  let s = String(t).trim();
+  // 去掉 MIME 前缀：text/markdown → markdown
+  const slash = s.indexOf('/');
+  if (slash > -1) s = s.slice(slash + 1);
+  s = s.toUpperCase();
+  if (s === 'PDF' || s.includes('PDF')) return 'PDF';
+  if (s === 'MARKDOWN' || s === 'MD' || s.includes('MARKDOWN')) return 'Markdown';
+  if (s === 'WORD' || s === 'DOC' || s === 'DOCX' || s.includes('WORD') || s.includes('DOC')) return 'Word';
+  if (s === 'EXCEL' || s === 'XLS' || s === 'XLSX' || s.includes('EXCEL') || s.includes('XLS')) return 'Excel';
+  return '其他';
+}
+
+const docTypeCount = (type: string) => docRows.value.filter(d => normalizeDocType(d.type) === type).length;
 const docTypePct = (type: string) => {
   const t = docRows.value.length;
   return t > 0 ? Math.round((docTypeCount(type) / t) * 1000) / 10 : 0;
 };
 
-const docTypeGradient = computed(() => {
-  const t = docRows.value.length || 1;
-  const pdf = docTypeCount('PDF') / t * 100, md = docTypeCount('Markdown') / t * 100, w = docTypeCount('Word') / t * 100, x = docTypeCount('Excel') / t * 100;
-  const p1 = pdf, p2 = p1 + md, p3 = p2 + w, p4 = p3 + x;
-  return `conic-gradient(var(--red) 0 ${p1}%,var(--orange) ${p1}% ${p2}%,var(--green) ${p2}% ${p3}%,var(--primary) ${p3}% ${p4}%,var(--purple) ${p4}% 100%)`;
-});
+const docTypeData = computed(() => [
+  { name: 'PDF', value: docTypeCount('PDF'), color: '#f45050' },
+  { name: 'Markdown', value: docTypeCount('Markdown'), color: '#f59e0b' },
+  { name: 'Word', value: docTypeCount('Word'), color: '#20b26b' },
+  { name: 'Excel', value: docTypeCount('Excel'), color: '#1677ff' },
+  { name: '其他', value: docTypeCount('其他'), color: '#0e9cc7' }
+]);
 
 function initTrendChart() {
   if (!trendChartRef.value) {
@@ -572,7 +602,7 @@ function initTrendChart() {
       itemStyle: {
         borderRadius: [4, 4, 0, 0],
         color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-          { offset: 0, color: '#40a9ff' },
+          { offset: 0, color: '#35a7ff' },
           { offset: 1, color: '#1677ff' }
         ])
       },
@@ -638,7 +668,7 @@ async function selectKb(kbId: number | null) {
       if (r?.data) docRows.value = r.data;
     }
   } catch {}
-  loading.value = false;
+  finally { loading.value = false; }
 }
 
 async function reprocessDoc(doc: any) {
@@ -870,9 +900,9 @@ async function refreshKb() {
     setTimeout(() => {
       initTrendChart();
     }, 100);
+    ElMessage.success('知识库已刷新');
   } catch {}
-  loading.value = false;
-  ElMessage.success('知识库已刷新');
+  finally { loading.value = false; }
 }
 
 watch(() => kbRows.value.length, () => {
@@ -891,538 +921,5 @@ onUnmounted(() => {
 });
 </script>
 
-<style scoped lang="scss">
-.knowledge-page {
-  width: 100%;
-  overflow-x: hidden;
-  padding: 16px;
-  box-sizing: border-box;
-}
-
-.knowledge-layout {
-  display: grid;
-  grid-template-columns: 280px minmax(0, 1fr) 320px;
-  gap: 16px;
-  width: 100%;
-}
-
-.knowledge-sidebar { flex-shrink: 0; }
-
-.knowledge-sidebar .el-card { 
-  position: sticky; 
-  // top: 16px;  
-  padding: 0;
-}
-
-main { min-width: 0; }
-
-.side-list {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-}
-
-.card-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.mt16 { margin-top: 16px; }
-
-.toolbar-btn {
-  padding: 6px 12px;
-  font-size: 13px;
-}
-
-.folder-list {
-  margin-top: 16px;
-}
-
-.folder-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 14px;
-  border-radius: 8px;
-  cursor: pointer;
-  font-size: 14px;
-  color: #45536d;
-  transition: all 0.25s ease;
-  &:hover { 
-    background: #eaf2ff; 
-    color: #1677ff;
-    transform: translateX(4px);
-  }
-  &.active { 
-    background: #eaf2ff; 
-    color: #1677ff;
-    font-weight: 700;
-    border-left: 3px solid #1677ff;
-  }
-}
-
-.folder-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-.folder-count {
-  background: #edf2f8;
-  padding: 2px 8px;
-  border-radius: 10px;
-  font-size: 12px;
-  color: #697791;
-}
-
-/* 知识库总览 KPI 卡片 */
-.kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 10px;
-}
-
-.kpi-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 16px 12px;
-  background: #f7f9fc;
-  border-radius: 8px;
-  border: 1px solid #e7edf6;
-  text-align: center;
-  gap: 6px;
-}
-
-.kpi-icon-wrapper {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  background: #eaf2ff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  &.kpi-green-bg { background: #e8f8ef; }
-  &.kpi-purple-bg { background: #f0ecff; }
-  &.kpi-orange-bg { background: #fff4df; }
-}
-
-.kpi-icon {
-  font-size: 20px;
-  color: #1677ff;
-  .kpi-green-bg & { color: #20b26b; }
-  .kpi-purple-bg & { color: #722ed1; }
-  .kpi-orange-bg & { color: #fa8c16; }
-}
-
-.kpi-label {
-  font-size: 12px;
-  color: #697791;
-  white-space: nowrap;
-}
-
-.kpi-num {
-  font-size: 24px;
-  font-weight: 700;
-  color: #0f1f3d;
-  line-height: 1.2;
-}
-
-.kpi-delta {
-  font-size: 12px;
-  color: #52c41a;
-  &.positive { color: #52c41a; }
-  &.negative { color: #ff4d4f; }
-}
-
-/* 存储空间 */
-.storage-section {
-  margin-top: 20px;
-  padding: 20px;
-  background: #f8fafc;
-  border-radius: 12px;
-  border: 1px solid #e7edf6;
-}
-
-.storage-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  font-weight: 500;
-  color: #0f1f3d;
-  margin-bottom: 16px;
-}
-
-.storage-main {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  margin-bottom: 12px;
-}
-
-.usage-value {
-  font-size: 28px;
-  font-weight: 700;
-  color: #1677ff;
-}
-
-.usage-total {
-  font-size: 14px;
-  color: #697791;
-}
-
-.storage-percent {
-  margin-left: auto;
-  font-size: 16px;
-  font-weight: 600;
-  color: #52c41a;
-}
-
-.storage-bar {
-  height: 8px;
-  background: #e7edf6;
-  border-radius: 4px;
-  overflow: hidden;
-  margin-bottom: 16px;
-}
-
-.bar-fill {
-  display: block;
-  height: 100%;
-  background: linear-gradient(90deg, #1677ff, #40a9ff);
-  border-radius: 4px;
-  transition: width 0.6s ease;
-}
-
-.storage-details {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-
-.storage-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.item-icon {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  &.doc-icon { background: #eaf2ff; }
-  &.vector-icon { background: #f0ecff; }
-  &.other-icon { background: #f1f5f9; }
-}
-
-.item-label {
-  flex: 1;
-  font-size: 13px;
-  color: #45536d;
-}
-
-.item-value {
-  font-size: 13px;
-  font-weight: 600;
-  color: #0f1f3d;
-}
-
-.storage-btn {
-  width: 100%;
-  height: 36px;
-  border-radius: 8px;
-  font-size: 13px;
-}
-
-/* 表格内的状态标签 */
-.status-tag {
-  display: inline-block;
-  padding: 3px 10px;
-  border-radius: 4px;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.tag-blue { background: #eaf2ff; color: #1677ff; }
-.tag-green { background: #e7f8ef; color: #20a866; }
-.tag-gray { background: #edf2f8; color: #697791; }
-.tag-orange { background: #fff6e6; color: #d98400; }
-
-.kb-name-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.kb-desc {
-  font-size: 12px;
-  color: #697791;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.hit-cell {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.progress-mini {
-  height: 6px;
-  background: #edf2f8;
-  border-radius: 3px;
-  overflow: hidden;
-  span { 
-    display: block; 
-    height: 100%; 
-    background: linear-gradient(90deg, #1677ff, #40a9ff); 
-    border-radius: 3px; 
-  }
-}
-
-/* 文档类型分布 - 环形图 */
-.donut-container {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  padding: 10px 0;
-}
-
-.donut {
-  width: 90px;
-  height: 90px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  position: relative;
-  &:before { display: none !important; }
-}
-
-.donut-inner {
-  width: 54px;
-  height: 54px;
-  border-radius: 50%;
-  background: #fff;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  position: relative;
-  z-index: 1;
-  box-shadow: 0 1px 4px rgba(0,0,0,0.08);
-}
-
-.donut-num {
-  font-size: 18px;
-  font-weight: 700;
-  color: #1677ff;
-}
-
-.donut-label {
-  font-size: 11px;
-  color: #697791;
-  font-weight: 500;
-}
-
-.donut-legend { flex: 1; }
-
-.legend-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: #45536d;
-  margin-bottom: 8px;
-  .dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: var(--primary);
-    &.red { background: var(--red); }
-    &.orange { background: var(--orange); }
-    &.green { background: var(--green); }
-    &.cyan { background: #0ea5e9; }
-    &.purple { background: var(--purple); }
-  }
-  b { margin-left: auto; color: #0f1f3d; font-size: 13px; font-weight: 600; }
-}
-
-/* 命中率趋势 */
-.chart-header {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.chart-value {
-  font-size: 24px;
-  font-weight: 700;
-  color: #1677ff;
-}
-
-.chart-label {
-  font-size: 13px;
-  color: #697791;
-}
-
-.trend-chart {
-  width: 100%;
-  height: 160px;
-}
-
-/* 检索配置 */
-.config-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 4px 0;
-}
-
-.config-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 0;
-}
-
-.config-label {
-  flex: 1;
-  font-size: 13px;
-  color: #45536d;
-}
-
-.config-value {
-  font-size: 13px;
-  font-weight: 600;
-  color: #0f1f3d;
-}
-
-/* 快捷操作 */
-.quick-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
-  padding: 4px 0;
-}
-
-.quick-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 18px 12px;
-  background: #f7f9fc;
-  border: 1px solid #e7edf6;
-  border-radius: 10px;
-  cursor: pointer;
-  transition: all 0.25s ease;
-  &:hover { 
-    background: #eaf2ff;
-    border-color: #8bbdff;
-    transform: translateY(-2px);
-  }
-}
-
-.quick-icon {
-  font-size: 20px;
-  color: #697791;
-  .quick-item:hover & { color: #1677ff; }
-}
-
-.quick-label {
-  font-size: 13px;
-  color: #45536d;
-  .quick-item:hover & { color: #1677ff; }
-}
-
-.muted { color: #697791; }
-
-.progress-cell {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.progress-text {
-  font-weight: 500;
-}
-
-.progress-detail {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.progress-step {
-  color: #8b9ab4;
-}
-
-.small { font-size: 12px; }
-
-.mb12 { margin-bottom: 12px; }
-
-.tab-count {
-  display: inline-block;
-  background: #edf2f8;
-  padding: 1px 8px;
-  border-radius: 10px;
-  font-size: 12px;
-  color: #697791;
-  margin-left: 4px;
-}
-
-.plan-box {
-  padding: 14px;
-  background: #f7f9fc;
-  border: 1px solid #e7edf6;
-  border-radius: 8px;
-  margin-bottom: 10px;
-}
-
-.conv-title {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 14px;
-  color: #0f1f3d;
-}
-
-@media (max-width: 1400px) {
-  .knowledge-layout { grid-template-columns: 260px minmax(0, 1fr) 280px; }
-}
-
-@media (max-width: 1300px) {
-  .kpi-grid { grid-template-columns: repeat(2, 1fr); }
-}
-
-@media (max-width: 1200px) {
-  .knowledge-layout { grid-template-columns: 1fr; }
-  .knowledge-sidebar { order: 1; }
-  main { order: 2; }
-  .side-list {
-    order: 3;
-    flex-direction: row;
-    flex-wrap: wrap;
-    > .el-card { flex: 1; min-width: 280px; }
-  }
-}
-
-@media (max-width: 768px) {
-  .kpi-grid { grid-template-columns: 1fr; }
-  .kpi-body { flex-direction: column; text-align: center; }
-}
+<style scoped lang="scss" src="./Knowledge.scss">
 </style>

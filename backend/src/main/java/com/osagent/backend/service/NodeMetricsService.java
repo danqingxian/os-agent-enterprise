@@ -6,14 +6,11 @@ import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
+import java.nio.file.FileStore;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.*;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 /**
@@ -31,27 +28,6 @@ public class NodeMetricsService {
 
     public NodeMetricsService(Db db) {
         this.db = db;
-    }
-
-    /**
-     * 执行系统命令并返回输出（带超时）
-     */
-    private String exec(String... cmd) {
-        try {
-            ProcessBuilder pb = new ProcessBuilder(cmd);
-            pb.redirectErrorStream(true);
-            Process p = pb.start();
-            boolean finished = p.waitFor(10, TimeUnit.SECONDS);
-            if (!finished) {
-                p.destroyForcibly();
-                return "";
-            }
-            String output = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            return output.trim();
-        } catch (Exception e) {
-            log.warn("执行命令失败: {} - {}", String.join(" ", cmd), e.getMessage());
-            return "";
-        }
     }
 
     /**
@@ -145,16 +121,16 @@ public class NodeMetricsService {
      * 获取根磁盘使用率
      */
     public double getDiskUsage() {
-        String output = exec("/bin/df", "-P", "/");
-        if (output.isEmpty()) return 0;
-        // 取第二行（第一行是标题）
-        String[] lines = output.split("\n");
-        if (lines.length < 2) return 0;
-        String[] parts = lines[1].split("\\s+");
-        if (parts.length < 5) return 0;
         try {
-            return Double.parseDouble(parts[4].replace("%", ""));
-        } catch (NumberFormatException e) {
+            Path root = Files.isDirectory(Path.of("/proc/1/root")) ? Path.of("/proc/1/root") : Path.of("/");
+            FileStore store = Files.getFileStore(root);
+            long total = store.getTotalSpace();
+            long usable = store.getUsableSpace();
+            if (total <= 0) return 0;
+            double usage = 100.0 * (total - usable) / total;
+            return Math.round(usage * 10.0) / 10.0;
+        } catch (Exception e) {
+            log.warn("获取磁盘使用率失败: {}", e.getMessage());
             return 0;
         }
     }

@@ -2,6 +2,7 @@ package com.osagent.backend.agent;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.osagent.backend.common.Jsons;
+import com.osagent.backend.service.ModelConfigService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -24,23 +25,40 @@ public class LlmGateway {
     @Value("${app.llm.model:qwen-plus}") String model;
     @Value("${app.llm.api-key:}") String apiKey;
     @Value("${app.llm.base-url:https://dashscope.aliyuncs.com/compatible-mode/v1}") String baseUrl;
+    /** 单次 LLM 同步调用超时（秒）；deepseek-v4 默认开启思考模式较慢，结构化输出场景会关闭思考链 */
+    @Value("${app.llm.timeout-seconds:120}") int timeoutSeconds;
 
-    private WebClient client() {
-        return WebClient.builder().baseUrl(baseUrl).defaultHeader("Authorization", "Bearer " + apiKey).build();
+    private final ModelConfigService modelConfigs;
+
+    public LlmGateway(ModelConfigService modelConfigs) {
+        this.modelConfigs = modelConfigs;
     }
 
-    /** 调LLM返回结构化JSON（非流式），自动清理```json包装 */
+    // ===== 动态模型配置：优先使用数据库 model_configs 中启用的模型，未配置时回退到 application.yml =====
+    private ModelConfigService.ModelConfig activeCfg() {
+        return modelConfigs.currentChat();
+    }
+    private String activeProvider() { var c = activeCfg(); return c != null && !c.provider().isBlank() ? c.provider() : provider; }
+    private String activeModel()   { var c = activeCfg(); return c != null && !c.name().isBlank()       ? c.name()       : model; }
+    private String activeBaseUrl() { var c = activeCfg(); return c != null && !c.baseUrl().isBlank()    ? c.baseUrl()    : baseUrl; }
+    private String activeApiKey()  { var c = activeCfg(); return c != null && !c.apiKey().isBlank()     ? c.apiKey()     : apiKey; }
+
+    private WebClient client() {
+        return WebClient.builder().baseUrl(activeBaseUrl()).defaultHeader("Authorization", "Bearer " + activeApiKey()).build();
+    }
+
+    /** 调LLM返回结构化JSON（非流式）：自动清理```json包装、截取内嵌JSON；deepseek 下关闭思考链并启用 json_object */
     public Map<String,Object> chatForJson(String systemPrompt, String userPrompt) {
         String caller = inferCaller(systemPrompt);
         log.info("[LLM:JSON:{}] 请求, provider={}, model={}, baseUrl={}, system={}chars, user={}chars",
-            caller, provider, model, baseUrl, systemPrompt.length(), userPrompt.length());
+            caller, activeProvider(), activeModel(), activeBaseUrl(), systemPrompt.length(), userPrompt.length());
         long t0 = System.currentTimeMillis();
-        String raw = chat(systemPrompt, userPrompt + "\n请严格输出JSON格式，不要用markdown代码块包裹。");
+        String raw = chatJson(systemPrompt, userPrompt + "\n请严格输出JSON格式，不要用markdown代码块包裹。");
         long elapsed = System.currentTimeMillis() - t0;
-        // 清理可能残留的 ```json ... ``` 包装
-        String json = raw.trim();
-        if (json.startsWith("```")) {
-            json = json.replaceAll("^```(?:json)?\\s*", "").replaceAll("\\s*```$", "");
+        String json = extractJson(raw);
+        if (json == null) {
+            log.warn("[LLM:JSON:{}] 解析失败(非JSON文本), raw前200字: {}", caller, raw.substring(0, Math.min(200, raw.length())));
+            return Map.of("error", "JSON解析失败: 模型未返回JSON", "raw", raw);
         }
         try {
             Object parsed = om.readValue(json, Object.class);
@@ -60,6 +78,37 @@ public class LlmGateway {
         }
     }
 
+    /**
+     * 从模型输出中提取 JSON：整体可解析则直接返回；否则截取第一个平衡的 JSON 对象/数组，
+     * 兼容模型在 JSON 前输出思考链/说明文字的情况（deepseek-v4 思考模式常见）。
+     */
+    private String extractJson(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String json = raw.trim();
+        if (json.startsWith("```")) {
+            json = json.replaceAll("^```(?:json)?\\s*", "").replaceAll("\\s*```$", "").trim();
+        }
+        if (json.isEmpty()) return null;
+        if (json.startsWith("{") || json.startsWith("[")) {
+            try { om.readTree(json); return json; } catch (Exception ignored) { /* 继续尝试截取 */ }
+        }
+        int start = -1;
+        for (int i = 0; i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (c == '{' || c == '[') { start = i; break; }
+        }
+        if (start < 0) return null;
+        char open = json.charAt(start);
+        char close = open == '{' ? '}' : ']';
+        int depth = 0;
+        for (int i = start; i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (c == open) depth++;
+            else if (c == close) { depth--; if (depth == 0) return json.substring(start, i + 1); }
+        }
+        return null;
+    }
+
     private String inferCaller(String systemPrompt) {
         if (systemPrompt.contains("意图识别")) return "INTENT";
         if (systemPrompt.contains("工具规划") || systemPrompt.contains("tool selection")) return "PLAN";
@@ -71,29 +120,47 @@ public class LlmGateway {
     }
 
     public boolean isMock() {
-        boolean mock = "mock".equalsIgnoreCase(provider) || apiKey.isBlank();
-        if (mock) log.debug("[LLM] Mock模式: provider={}, apiKey.blank={}", provider, apiKey.isBlank());
+        boolean mock = "mock".equalsIgnoreCase(activeProvider()) || activeApiKey().isBlank();
+        if (mock) log.debug("[LLM] Mock模式: provider={}, apiKey.blank={}", activeProvider(), activeApiKey().isBlank());
         return mock;
     }
 
     /** 同步请求 LLM 分析 */
     public String chat(String systemPrompt, String userPrompt) {
         if (isMock()) return mockChat(systemPrompt, userPrompt);
+        return chatInternal(systemPrompt, userPrompt, false);
+    }
+
+    /** JSON 模式：deepseek 下关闭思考链 + 强制 json_object；mock 时返回结构化 mock */
+    private String chatJson(String systemPrompt, String userPrompt) {
+        if (isMock()) return mockJson(systemPrompt, userPrompt);
+        return chatInternal(systemPrompt, userPrompt, true);
+    }
+
+    /** 同步调用底层实现。jsonMode=true 表示结构化输出场景（关闭 deepseek 思考链、启用 json_object 加速并保证合法 JSON） */
+    private String chatInternal(String systemPrompt, String userPrompt, boolean jsonMode) {
         long t0 = System.currentTimeMillis();
-        String apiUrl = baseUrl + "/chat/completions";
-        log.info("[LLM:SYNC] 请求 {} model={}, prompt={}chars(system)+{}chars(user)",
-            apiUrl, model, systemPrompt.length(), userPrompt.length());
+        String apiUrl = activeBaseUrl() + "/chat/completions";
+        log.info("[LLM:SYNC] 请求 {} model={}, jsonMode={}, prompt={}chars(system)+{}chars(user)",
+            apiUrl, activeModel(), jsonMode, systemPrompt.length(), userPrompt.length());
         try {
-            Map<String,Object> body = Map.of("model", model, "messages", List.of(
+            Map<String,Object> body = new LinkedHashMap<>();
+            body.put("model", activeModel());
+            body.put("messages", List.of(
                 Map.of("role","system","content", systemPrompt),
                 Map.of("role","user","content", userPrompt)
             ));
+            if (jsonMode && activeProvider().toLowerCase().contains("deepseek")) {
+                // deepseek-v4 默认开启思考模式，导致耗时较长且可能前置说明文字；结构化输出场景关闭思考链并强制合法 JSON
+                body.put("thinking", Map.of("type", "disabled"));
+                body.put("response_format", Map.of("type", "json_object"));
+            }
             String resp = Mono.fromCallable(() -> client().post().uri("/chat/completions")
                 .contentType(MediaType.APPLICATION_JSON).bodyValue(body)
                 .retrieve().bodyToMono(String.class)
-                .block(Duration.ofSeconds(60)))
+                .block(Duration.ofSeconds(timeoutSeconds)))
                 .subscribeOn(Schedulers.boundedElastic())
-                .block(Duration.ofSeconds(90));
+                .block(Duration.ofSeconds(timeoutSeconds + 30L));
             long elapsed = System.currentTimeMillis() - t0;
             int respLen = resp == null ? 0 : resp.length();
             log.info("[LLM:SYNC] 响应 {}ms, respSize={}chars", elapsed, respLen);
@@ -110,8 +177,8 @@ public class LlmGateway {
         } catch (Exception e) {
             long elapsed = System.currentTimeMillis() - t0;
             log.error("[LLM:SYNC] 失败 {}ms, url={}, model={}, error={}",
-                elapsed, apiUrl, model, e.toString());
-            return mockAnalyze(userPrompt);
+                elapsed, apiUrl, activeModel(), e.toString());
+            return jsonMode ? mockJson(systemPrompt, userPrompt) : mockChat(systemPrompt, userPrompt);
         }
     }
 
@@ -119,14 +186,20 @@ public class LlmGateway {
     public Flux<String> chatStream(String systemPrompt, String userPrompt) {
         if (isMock()) return mockStream(userPrompt);
         long t0 = System.currentTimeMillis();
-        String apiUrl = baseUrl + "/chat/completions";
+        String apiUrl = activeBaseUrl() + "/chat/completions";
         log.info("[LLM:STREAM] 请求 {} model={}, stream=true, prompt={}chars(system)+{}chars(user)",
-            apiUrl, model, systemPrompt.length(), userPrompt.length());
+            apiUrl, activeModel(), systemPrompt.length(), userPrompt.length());
         try {
-            Map<String,Object> body = Map.of("model", model, "stream", true, "messages", List.of(
+            Map<String,Object> body = new LinkedHashMap<>();
+            body.put("model", activeModel());
+            body.put("stream", true);
+            body.put("messages", List.of(
                 Map.of("role","system","content", systemPrompt),
                 Map.of("role","user","content", userPrompt)
             ));
+            if (activeProvider().toLowerCase().contains("deepseek")) {
+                body.put("thinking", Map.of("type", "disabled"));
+            }
             AtomicInteger lineCount = new AtomicInteger(0);
             AtomicInteger parseFailCount = new AtomicInteger(0);
             AtomicInteger chunkCount = new AtomicInteger(0);
@@ -183,17 +256,77 @@ public class LlmGateway {
                 });
         } catch (Exception e) {
             long elapsed = System.currentTimeMillis() - t0;
-            log.error("[LLM:STREAM] 初始化失败 {}ms, url={}, model={}, error={}", elapsed, apiUrl, model, e.toString());
+            log.error("[LLM:STREAM] 初始化失败 {}ms, url={}, model={}, error={}", elapsed, apiUrl, activeModel(), e.toString());
             return mockStream(userPrompt);
         }
     }
 
     private String mockChat(String systemPrompt, String userPrompt) {
         log.debug("[LLM:MOCK] chat, system={}chars, user={}chars", systemPrompt.length(), userPrompt.length());
+        if (systemPrompt.contains("任务分解") || userPrompt.contains("任务分解专家")) return mockDecompose(userPrompt);
         if (systemPrompt.contains("意图识别") || systemPrompt.contains("intent")) return mockIntent(userPrompt);
         if (systemPrompt.contains("工具规划") || systemPrompt.contains("planning") || systemPrompt.contains("tool selection")) return mockPlan(userPrompt);
         if (systemPrompt.contains("安全审查") || systemPrompt.contains("safety")) return "{\"decision\":\"ALLOW\",\"riskLevel\":\"LOW\",\"reasons\":[],\"riskSignals\":[]}";
         return mockAnalyze(userPrompt);
+    }
+
+    /** JSON 场景的 mock 兜底：尽量返回合法 JSON，避免超时后返回纯文本导致下游解析报错 */
+    private String mockJson(String systemPrompt, String userPrompt) {
+        log.debug("[LLM:MOCK] json, system={}chars, user={}chars", systemPrompt.length(), userPrompt.length());
+        if (systemPrompt.contains("意图识别") || systemPrompt.contains("intent")) return mockIntent(userPrompt);
+        if (systemPrompt.contains("工具规划") || systemPrompt.contains("planning") || systemPrompt.contains("tool selection")) return mockPlan(userPrompt);
+        if (systemPrompt.contains("安全审查") || systemPrompt.contains("safety")) return "{\"decision\":\"ALLOW\",\"riskLevel\":\"LOW\",\"reasons\":[],\"riskSignals\":[]}";
+        if (systemPrompt.contains("故障诊断") || systemPrompt.contains("假设") || systemPrompt.contains("思维树")) {
+            // ToT-GEN / ToT-EVAL：返回合法 JSON 数组，同时含生成(生成/评估)所需字段，兼容两个阶段
+            return "[{\"hypothesis\":\"磁盘空间不足\",\"likelihood\":\"HIGH\",\"score\":0.8,\"isBest\":true,\"reasoning\":\"最常见根因\",\"evidenceSignals\":[\"disk usage > 80%\"]},{\"hypothesis\":\"进程异常\",\"likelihood\":\"MEDIUM\",\"score\":0.6,\"isBest\":false,\"reasoning\":\"僵尸进程或CPU高占用\",\"evidenceSignals\":[\"zombie process\"]},{\"hypothesis\":\"日志积累\",\"likelihood\":\"MEDIUM\",\"score\":0.5,\"isBest\":false,\"reasoning\":\"日志文件过大\",\"evidenceSignals\":[\"large log files\"]}]";
+        }
+        if (systemPrompt.contains("追问识别") || systemPrompt.contains("延续或追问")) return mockFollowUp(userPrompt);
+        return mockAnalyze(userPrompt);
+    }
+
+    /** Mock 追问判断：按输入是否含承接性措辞或指代词做启发式判定 */
+    private String mockFollowUp(String userPrompt) {
+        String lower = userPrompt.toLowerCase();
+        boolean follow = lower.contains("继续") || lower.contains("好的") || lower.contains("还有")
+                || lower.contains("也") || lower.contains("再") || lower.contains("它")
+                || lower.contains("这个") || lower.contains("那") || lower.contains("接着")
+                || lower.contains("下一步") || lower.contains("确认") || lower.contains("可以")
+                || lower.contains("帮我") && lower.contains("再");
+        return "{\"isFollowUp\":" + follow + ",\"confidence\":" + (follow ? "0.85" : "0.2")
+                + ",\"reason\":\"mock 追问判断\"}";
+    }
+
+    /** Mock 任务分解：按用户输入命中维度返回 2-N 个并行子任务 JSON 数组 */
+    private String mockDecompose(String userPrompt) {
+        String lower = userPrompt.toLowerCase();
+        List<String> dims = new ArrayList<>();
+        if (lower.contains("磁盘") || lower.contains("硬盘") || lower.contains("空间") || lower.contains("分区")) dims.add("disk");
+        if (lower.contains("进程") || lower.contains("cpu") || lower.contains("负载") || lower.contains("僵尸")) dims.add("process");
+        if (lower.contains("网络") || lower.contains("端口") || lower.contains("连接")) dims.add("network");
+        if (lower.contains("服务") || lower.contains("nginx") || lower.contains("docker")) dims.add("service");
+        if (lower.contains("日志") || lower.contains("异常") || lower.contains("journal")) dims.add("log");
+        if (lower.contains("内存") || lower.contains("memory") || lower.contains("mem")) dims.add("memory");
+        if (dims.isEmpty()) dims.add("system");
+        if (dims.size() == 1 && !"system".equals(dims.get(0))) dims.add("system");
+
+        Map<String, String> labels = Map.of(
+                "disk", "磁盘状态检查",
+                "process", "进程与CPU检查",
+                "network", "网络与端口检查",
+                "service", "服务状态检查",
+                "log", "日志异常分析",
+                "memory", "内存状态检查",
+                "system", "系统整体概览");
+        StringBuilder arr = new StringBuilder("[");
+        for (int i = 0; i < dims.size(); i++) {
+            String d = dims.get(i);
+            if (i > 0) arr.append(",");
+            arr.append("{\"id\":\"s").append(i + 1).append("\",\"label\":\"").append(labels.getOrDefault(d, d))
+                .append("\",\"description\":\"针对「").append(d).append("」维度的并行诊断\",\"target\":\"").append(d).append("\"}");
+        }
+        arr.append("]");
+        log.info("[LLM:MOCK] 任务分解: {} 个子任务", dims.size());
+        return arr.toString();
     }
     private String mockAnalyze(String userPrompt) {
         String input = userPrompt.toLowerCase();

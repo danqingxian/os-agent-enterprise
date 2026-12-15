@@ -1,0 +1,488 @@
+// ============================================================
+// AegisOS · 安全策略（策略管理 / 策略模板）
+// 设计语言：克制型蓝白赛博朋克 + 高级玻璃拟态（参考 prompt.md）
+// 组件契约：仅作为 <style scoped src="./Policies.scss"> 使用
+// ============================================================
+
+// ---------- 页面环境：蓝白渐变 + 低透明环境光 + 细网格氛围 ----------
+.policies-page {
+  position: relative;
+  width: 100%;
+  min-height: calc(100vh - 64px);
+  padding: 20px 24px;
+  box-sizing: border-box;
+  overflow-x: hidden;
+  background:
+    radial-gradient(56rem 38rem at 88% -6%, rgba(57, 198, 232, 0.14), transparent 62%),
+    radial-gradient(48rem 34rem at -6% 18%, rgba(22, 119, 255, 0.1), transparent 58%),
+    linear-gradient(160deg, #f3f8fe 0%, #f7fbff 55%, #edf5ff 100%);
+
+  // 纯装饰网格层，位于内容之下，不遮挡正文
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image:
+      linear-gradient(rgba(22, 119, 255, 0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(22, 119, 255, 0.03) 1px, transparent 1px);
+    background-size: 30px 30px;
+    -webkit-mask-image: radial-gradient(72% 62% at 50% 0%, #000 24%, transparent 100%);
+    mask-image: radial-gradient(72% 62% at 50% 0%, #000 24%, transparent 100%);
+  }
+
+  > * {
+    position: relative;
+    z-index: 1;
+  }
+}
+
+// ---------- 卡片基座：近实色（表格/高密度区不套玻璃，避免发灰） ----------
+.el-card {
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(226, 234, 246, 0.9);
+  border-radius: 16px;
+  box-shadow: 0 8px 28px rgba(30, 55, 90, 0.07);
+}
+
+:deep(.el-card__header) {
+  padding: 14px 20px;
+  border-bottom: 1px solid #eef3fa;
+  font-size: 15px;
+  font-weight: 600;
+  color: #102a43;
+  line-height: 1.4;
+}
+
+:deep(.el-card__body) {
+  padding: 20px;
+}
+
+// ---------- Tab 导航（C 端胶囊，非下划线） ----------
+.tabs-card { margin-bottom: 16px; }
+
+.tabs-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  // 覆盖全局 .tabs-line 的下划线与外边距（C 端胶囊导航不需要）
+  margin: 0;
+  border-bottom: none;
+}
+
+.tab-link {
+  padding: 8px 16px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #627d92;
+  cursor: pointer;
+  text-decoration: none;
+  transition: color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+
+  &:hover {
+    color: #1677ff;
+    background: rgba(22, 119, 255, 0.07);
+  }
+
+  &.active {
+    color: #fff;
+    font-weight: 600;
+    // 覆盖全局 .tab-link.active 的下划线
+    border-bottom: none;
+    background: linear-gradient(135deg, #1677ff 0%, #35a7ff 100%);
+    box-shadow: 0 6px 16px rgba(22, 119, 255, 0.28);
+  }
+}
+
+.tabs-toolbar { margin-left: auto; }
+
+// ---------- 主布局 ----------
+.security-grid {
+  display: flex;
+  gap: 16px;
+  width: 100%;
+  align-items: flex-start;
+
+  main {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.side-list {
+  width: 320px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.mt16 { margin-top: 16px; }
+.mt10 { margin-top: 10px; }
+
+// ---------- 顶部 KPI 玻璃卡 ----------
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.kpi-card {
+  // 覆盖全局 styles.css 中 .kpi-card 的 padding:18px，
+  // 避免根节点 padding 与 __body padding 双重叠加
+  padding: 0;
+  height: 118px;
+  background: rgba(255, 255, 255, 0.74);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  border-radius: 16px;
+  box-shadow: 0 8px 24px rgba(30, 55, 90, 0.06);
+  position: relative;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+
+  // 顶部冷白高光，强化玻璃质感
+  &::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 14px;
+    right: 14px;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.95), transparent);
+  }
+
+  // 左上角环境光晕
+  &::after {
+    content: "";
+    position: absolute;
+    top: -34px;
+    left: -34px;
+    width: 110px;
+    height: 110px;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, rgba(22, 119, 255, 0.12), transparent);
+    pointer-events: none;
+  }
+
+  &:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 16px 34px rgba(30, 55, 90, 0.12);
+    border-color: rgba(22, 119, 255, 0.28);
+  }
+
+  // 内容行布局作用于 __body（flex 与 padding 在此层），而非根节点
+  :deep(.el-card__body) {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    height: 100%;
+    padding: 16px 20px;
+    box-sizing: border-box;
+  }
+}
+
+.kpi-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.kpi-label {
+  font-size: 12px;
+  color: #627d92;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kpi-num {
+  font-size: 26px;
+  font-weight: 700;
+  color: #102a43;
+  margin: 4px 0 2px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+
+  &.kpi-red { color: #f45050; }
+}
+
+.kpi-sub {
+  font-size: 12px;
+  color: #8398aa;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+// 渐变图标块：KPI 的视觉锚点
+.kpi-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  color: #fff;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, #1677ff 0%, #35a7ff 100%);
+  box-shadow: 0 8px 16px rgba(22, 119, 255, 0.26);
+
+  &.kpi-purple-bg {
+    background: linear-gradient(135deg, #0e9cc7 0%, #63d5e8 100%);
+    box-shadow: 0 8px 16px rgba(14, 156, 199, 0.24);
+  }
+
+  &.kpi-red-bg {
+    background: linear-gradient(135deg, #f45050 0%, #ff8f8f 100%);
+    box-shadow: 0 8px 16px rgba(244, 80, 80, 0.22);
+  }
+
+  &.kpi-orange-bg {
+    background: linear-gradient(135deg, #f59e0b 0%, #ffcf4d 100%);
+    box-shadow: 0 8px 16px rgba(245, 158, 11, 0.24);
+  }
+}
+
+// ---------- 卡片头部与工具栏 ----------
+.card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 10px 12px;
+  flex-wrap: wrap;
+
+  // 收紧筛选控件宽度，1440px 下标题与工具栏保持单行
+  :deep(.el-select) { width: 150px !important; }
+  :deep(.el-input) { flex: 1; min-width: 200px; }
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+
+  &.right { justify-content: flex-end; }
+}
+
+// ---------- 状态标签：圆点 + 文本 + 轻量底色 ----------
+.status-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+
+  &::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0.85;
+  }
+}
+
+.tag-blue { background: #eaf2ff; color: #1677ff; }
+.tag-green { background: #e7f8ef; color: #20a866; }
+.tag-gray { background: #eef2f7; color: #627d92; }
+.tag-orange { background: #fff6e6; color: #d98400; }
+.tag-red { background: #ffecec; color: #f45050; }
+
+// ---------- 执行统计卡片 ----------
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.mini-card {
+  padding: 16px;
+  border-radius: 12px;
+  text-align: center;
+  background: linear-gradient(160deg, #f7fbff 0%, #eef5ff 100%);
+  border: 1px solid rgba(22, 119, 255, 0.1);
+
+  .muted { font-size: 12px; }
+
+  h2 {
+    font-size: 24px;
+    font-weight: 700;
+    color: #102a43;
+    margin: 8px 0 2px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+
+    &.num-red { color: #f45050; }
+    &.num-blue { color: #1677ff; }
+  }
+
+  .muted.small { color: #8398aa; }
+}
+
+// ---------- 命中率进度条 ----------
+.progress-mini {
+  width: 100%;
+  height: 5px;
+  background: #edf2f8;
+  border-radius: 999px;
+  margin-top: 4px;
+  overflow: hidden;
+
+  span {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #1677ff 0%, #35a7ff 100%);
+  }
+}
+
+// ---------- 通用工具类 ----------
+.muted { color: #627d92; }
+.small { font-size: 12px; }
+
+// ---------- 风险分布图例 ----------
+.legend {
+  flex: 1;
+  min-width: 0;
+}
+
+.legend-row {
+  display: grid;
+  grid-template-columns: 10px 1fr auto;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  color: #294861;
+
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #1677ff;
+
+    &.red { background: #f45050; box-shadow: 0 0 0 3px rgba(244, 80, 80, 0.1); }
+    &.orange { background: #f59e0b; box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.1); }
+    &.green { background: #20b26b; box-shadow: 0 0 0 3px rgba(32, 178, 107, 0.1); }
+  }
+
+  b {
+    margin-left: auto;
+    color: #102a43;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.trend-chart { width: 100%; height: 200px; }
+
+// ---------- 策略模板卡片网格 ----------
+.templates-section { padding: 4px 0; }
+
+.template-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.template-card {
+  position: relative;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+
+  &:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 12px 28px rgba(30, 55, 90, 0.1);
+    border-color: rgba(22, 119, 255, 0.35);
+  }
+
+  &.tpl-applied {
+    opacity: 0.78;
+    border-color: rgba(32, 178, 107, 0.5);
+    background: rgba(247, 253, 249, 0.94);
+  }
+
+  .tpl-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+
+  .tpl-name {
+    font-size: 15px;
+    font-weight: 600;
+    color: #102a43;
+  }
+
+  .tpl-desc {
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: #627d92;
+    margin-bottom: 12px;
+    min-height: 40px;
+  }
+
+  .tpl-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  // 模板 action 徽标（BLOCK / APPROVAL / ALERT / AUDIT）
+  .tpl-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+
+    &.act-block { background: #ffecec; color: #f45050; }
+    &.act-approval { background: #fff6e6; color: #d98400; }
+    &.act-alert { background: #eaf2ff; color: #1677ff; }
+    &.act-audit { background: #e0f2fe; color: #0e9cc7; }
+  }
+}
+
+// ---------- 响应式 ----------
+@media (max-width: 1800px) {
+  .kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+@media (max-width: 1400px) {
+  .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 1200px) {
+  .security-grid { flex-direction: column; }
+
+  .side-list {
+    width: 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+
+    > .el-card {
+      flex: 1;
+      min-width: 280px;
+    }
+  }
+
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid-2 { grid-template-columns: 1fr; }
+  .template-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 768px) {
+  .policies-page { padding: 14px; }
+
+  .kpi-grid { grid-template-columns: 1fr; }
+  .template-grid { grid-template-columns: 1fr; }
+}

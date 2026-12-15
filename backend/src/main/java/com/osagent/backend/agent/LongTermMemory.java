@@ -27,6 +27,7 @@ public class LongTermMemory {
     private final Db db;
     private final LlmGateway llm;
     private final VectorMemory vectorMemory;
+    private final CrossSessionMemoryService crossSessionMemory;
 
     /** 内存缓存 - 应用启动时加载热点模式 */
     private final ConcurrentHashMap<String, DiagnosticPattern> hotPatterns = new ConcurrentHashMap<>();
@@ -38,10 +39,12 @@ public class LongTermMemory {
     private volatile long patternHits = 0;
     private volatile long patternMisses = 0;
 
-    public LongTermMemory(Db db, LlmGateway llm, VectorMemory vectorMemory) {
+    public LongTermMemory(Db db, LlmGateway llm, VectorMemory vectorMemory,
+                          CrossSessionMemoryService crossSessionMemory) {
         this.db = db;
         this.llm = llm;
         this.vectorMemory = vectorMemory;
+        this.crossSessionMemory = crossSessionMemory;
     }
 
     @PostConstruct
@@ -79,7 +82,7 @@ public class LongTermMemory {
             updateToolWeights(toolsUsed, success);
 
             // 4. 持久化到数据库
-            persistLearning(sessionId, problemFingerprint, toolsUsed, success);
+            persistLearning(sessionId, problemFingerprint, userInput, intentType, targetObjects, toolsUsed, success);
 
             // 5. 【新增】存入向量记忆，支持语义检索
             try {
@@ -94,6 +97,27 @@ public class LongTermMemory {
             }
 
             log.debug("学习完成: fingerprint={} tools={} success={}", problemFingerprint, toolsUsed, success);
+
+            // 6. 【接入】跨会话记忆 + 知识沉淀：同一问题重复出现时可跨会话召回历史解决方案
+            try {
+                String uid = null;
+                try {
+                    Object uidObj = db.opt("SELECT user_id FROM agent_sessions WHERE id = ?", sessionId)
+                            .map(r -> r.get("user_id"))
+                            .orElse(null);
+                    // 防御：NULL / "0"(系统自动会话) / "null"(历史脏值) 均视为无用户上下文
+                    if (uidObj != null) {
+                        String v = String.valueOf(uidObj);
+                        if (!v.isBlank() && !"0".equals(v) && !"null".equals(v)) uid = v;
+                    }
+                } catch (Exception ex) {
+                    log.warn("查询会话用户失败: {}", ex.getMessage());
+                }
+                crossSessionMemory.saveSessionMemory(String.valueOf(sessionId), uid, null,
+                        userInput, finalAnswer, toolsUsed, success);
+            } catch (Exception ex) {
+                log.warn("跨会话记忆保存失败: {}", ex.getMessage());
+            }
         } catch (Exception e) {
             log.warn("学习失败: {}", e.getMessage());
         }
@@ -325,15 +349,34 @@ public class LongTermMemory {
                 double updated = Math.max(0.1, Math.min(0.95, current + delta));
                 return updated;
             });
+
+            // 持久化新权重到 tool_effectiveness（防止重启后权重丢失）
+            try {
+                double updated = toolWeights.getOrDefault(tool, 0.5);
+                db.update("""
+                    INSERT INTO tool_effectiveness (tool_name, success_count, total_count, success_rate, avg_duration_ms)
+                    VALUES (?, ?, ?, ?, 0)
+                    ON DUPLICATE KEY UPDATE success_count = success_count + ?, total_count = total_count + 1, success_rate = ?
+                    """,
+                    tool, success ? 1 : 0, 1, updated, success ? 1 : 0, updated);
+            } catch (Exception e) {
+                log.warn("持久化工具权重失败: {} {}", tool, e.getMessage());
+            }
         }
     }
 
     /**
      * 持久化学习结果
      */
-    private void persistLearning(Long sessionId, String fingerprint,
+    private void persistLearning(Long sessionId, String fingerprint, String userInput,
+                                 String intentType, List<String> targetObjects,
                                  List<String> toolsUsed, boolean success) {
         try {
+            String sample = userInput != null && userInput.length() > 500
+                ? userInput.substring(0, 500) : userInput;
+            List<String> targets = targetObjects != null ? targetObjects : List.of();
+            String targetsJson = Jsons.toJson(targets);
+
             // 检查是否已存在
             var existing = db.opt(
                 "SELECT id, success_count, hit_count FROM learning_memory WHERE pattern_fingerprint = ?",
@@ -347,6 +390,9 @@ public class LongTermMemory {
                 db.update("""
                     UPDATE learning_memory
                     SET success_count = ?, hit_count = ?, success_rate = ? / ?,
+                        sample_question = COALESCE(sample_question, ?),
+                        intent_type = COALESCE(intent_type, ?),
+                        target_objects_json = COALESCE(target_objects_json, ?),
                         last_updated = CURRENT_TIMESTAMP
                     WHERE id = ?
                     """,
@@ -354,15 +400,18 @@ public class LongTermMemory {
                     hitCount + 1,
                     success ? sucCount + 1 : sucCount,
                     hitCount + 1,
+                    sample, intentType, targetsJson,
                     row.get("id")
                 );
             } else {
                 db.insert("""
                     INSERT INTO learning_memory
-                    (pattern_fingerprint, session_id, tools_used_json, success_count, hit_count, success_rate)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    (pattern_fingerprint, session_id, sample_question, intent_type,
+                     target_objects_json, tools_used_json, success_count, hit_count, success_rate)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    fingerprint, sessionId, Jsons.toJson(toolsUsed),
+                    fingerprint, sessionId, sample, intentType, targetsJson,
+                    Jsons.toJson(toolsUsed),
                     success ? 1 : 0, 1, success ? 1.0 : 0.0
                 );
             }
@@ -402,7 +451,9 @@ public class LongTermMemory {
                 """);
 
             for (Map<String, Object> row : rows) {
-                String toolName = String.valueOf(row.get("tool_name"));
+                Object nameObj = row.get("tool_name");
+                if (nameObj == null || String.valueOf(nameObj).isBlank()) continue;
+                String toolName = String.valueOf(nameObj);
                 double rate = ((Number) row.getOrDefault("success_rate", 0.5)).doubleValue();
                 toolWeights.put(toolName, rate);
             }
@@ -418,6 +469,16 @@ public class LongTermMemory {
         String targetsJson = String.valueOf(row.getOrDefault("target_objects_json", "[]"));
         List<String> targets = parseTargets(targetsJson);
 
+        Object lastUpdated = row.get("last_updated");
+        long lastUpdatedMs;
+        if (lastUpdated instanceof java.sql.Timestamp ts) {
+            lastUpdatedMs = ts.getTime();
+        } else if (lastUpdated instanceof java.time.LocalDateTime ldt) {
+            lastUpdatedMs = ldt.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+        } else {
+            lastUpdatedMs = System.currentTimeMillis();
+        }
+
         return new DiagnosticPattern(
             String.valueOf(row.get("pattern_fingerprint")),
             String.valueOf(row.getOrDefault("sample_question", "")),
@@ -427,9 +488,7 @@ public class LongTermMemory {
             ((Number) row.getOrDefault("success_count", 0)).intValue(),
             ((Number) row.getOrDefault("hit_count", 0)).intValue(),
             ((Number) row.getOrDefault("success_rate", 0.5)).doubleValue(),
-            row.containsKey("last_updated")
-                ? ((java.sql.Timestamp) row.get("last_updated")).getTime()
-                : System.currentTimeMillis()
+            lastUpdatedMs
         );
     }
 

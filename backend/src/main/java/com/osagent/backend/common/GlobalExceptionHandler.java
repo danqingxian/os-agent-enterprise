@@ -19,6 +19,21 @@ public class GlobalExceptionHandler {
         return ApiResponse.fail("400", e.getMessage());
     }
 
+    /**
+     * 显式携带状态码与原因的业务拒绝（如"命令模板只能是只读命令"）。
+     *
+     * 不加这个处理器，ResponseStatusException 会落到下面的兜底 Exception 分支，
+     * 前端只能看到"服务内部错误"——拒绝的**理由**丢了，用户不知道该怎么改。
+     */
+    @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
+    public org.springframework.http.ResponseEntity<ApiResponse<Void>> statusException(
+            org.springframework.web.server.ResponseStatusException e) {
+        String reason = e.getReason() == null || e.getReason().isBlank() ? "请求被拒绝" : e.getReason();
+        log.warn("业务拒绝({}): {}", e.getStatusCode().value(), reason);
+        return org.springframework.http.ResponseEntity.status(e.getStatusCode())
+            .body(ApiResponse.fail(String.valueOf(e.getStatusCode().value()), reason));
+    }
+
     @ExceptionHandler(SecurityException.class)
     @ResponseStatus(HttpStatus.FORBIDDEN)
     public ApiResponse<Void> forbidden(SecurityException e) {

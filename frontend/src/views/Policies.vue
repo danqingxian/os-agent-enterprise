@@ -5,7 +5,7 @@
         <RouterLink class="tab-link" to="/tools">工具管理</RouterLink>
         <div :class="['tab-link', policyTab==='policies'?'active':'']" @click="policyTab='policies'">策略管理</div>
         <div :class="['tab-link', policyTab==='templates'?'active':'']" @click="policyTab='templates'">策略模板</div>
-        <div class="toolbar" style="margin-left:auto">
+        <div class="toolbar tabs-toolbar">
           <el-button @click="refreshPolicies" :loading="loading"><el-icon><Refresh /></el-icon>刷新</el-button>
           <!-- 策略管理 tab：批量操作 + 新建 -->
           <template v-if="policyTab==='policies'">
@@ -26,51 +26,66 @@
 
     <div class="security-grid" v-if="policyTab==='policies'">
       <main>
-        <div class="kpi-grid">
+        <div class="kpi-grid" v-loading="kpiLoading">
           <el-card class="kpi-card">
-            <div class="kpi-top"><el-icon class="kpi-icon-inline"><Lock /></el-icon><span class="kpi-title">策略总数</span></div>
-            <div class="kpi-num">{{ policyKpi.total }}</div>
-            <div class="kpi-sub">已启用 {{ policyKpi.enabled }} / {{ policyKpi.total }}</div>
+            <div class="kpi-content">
+              <div class="kpi-label">策略总数</div>
+              <div class="kpi-num">{{ policyKpi.total }}</div>
+              <div class="kpi-sub">已启用 {{ policyKpi.enabled }} 项</div>
+            </div>
+            <div class="kpi-icon"><el-icon><Lock /></el-icon></div>
           </el-card>
           <el-card class="kpi-card">
-            <div class="kpi-top"><el-icon class="kpi-icon-inline"><CircleCheck /></el-icon><span class="kpi-title">启用率</span></div>
-            <div class="kpi-num">{{ policyKpi.enabledRate }}%</div>
-            <div class="kpi-sub">{{ policyKpi.enabled }}/{{ policyKpi.total }} 项</div>
+            <div class="kpi-content">
+              <div class="kpi-label">启用率</div>
+              <div class="kpi-num">{{ policyKpi.enabledRate }}%</div>
+              <div class="kpi-sub">{{ policyKpi.enabled }}/{{ policyKpi.total }} 项已启用</div>
+            </div>
+            <div class="kpi-icon kpi-purple-bg"><el-icon><CircleCheck /></el-icon></div>
           </el-card>
           <el-card class="kpi-card">
-            <div class="kpi-top"><el-icon class="kpi-icon-inline kpi-red-icon"><Warning /></el-icon><span class="kpi-title">高风险策略</span></div>
-            <div class="kpi-num kpi-red">{{ policyKpi.highRisk }}</div>
-            <div class="kpi-sub">需重点关注</div>
+            <div class="kpi-content">
+              <div class="kpi-label">高风险策略</div>
+              <div class="kpi-num kpi-red">{{ policyKpi.highRisk }}</div>
+              <div class="kpi-sub">需重点关注</div>
+            </div>
+            <div class="kpi-icon kpi-red-bg"><el-icon><Warning /></el-icon></div>
           </el-card>
           <el-card class="kpi-card">
-            <div class="kpi-top"><el-icon class="kpi-icon-inline" style="color:#1677ff"><Histogram /></el-icon><span class="kpi-title">累计触发</span></div>
-            <div class="kpi-num">{{ policyKpi.todayTrigger }}</div>
-            <div class="kpi-sub">所有策略总和</div>
+            <div class="kpi-content">
+              <div class="kpi-label">累计触发</div>
+              <div class="kpi-num">{{ policyKpi.todayTrigger }}</div>
+              <div class="kpi-sub">所有策略总和</div>
+            </div>
+            <div class="kpi-icon kpi-orange-bg"><el-icon><Histogram /></el-icon></div>
           </el-card>
           <el-card class="kpi-card">
-            <div class="kpi-top"><el-icon class="kpi-icon-inline kpi-red-icon"><CloseBold /></el-icon><span class="kpi-title">累计拦截</span></div>
-            <div class="kpi-num kpi-red">{{ policyKpi.todayBlocked }}</div>
-            <div class="kpi-sub">所有策略总和</div>
+            <div class="kpi-content">
+              <div class="kpi-label">累计拦截</div>
+              <div class="kpi-num kpi-red">{{ policyKpi.todayBlocked }}</div>
+              <div class="kpi-sub">所有策略总和</div>
+            </div>
+            <div class="kpi-icon kpi-red-bg"><el-icon><CloseBold /></el-icon></div>
           </el-card>
         </div>
 
-        <el-card class="mt16">
+        <el-card class="mt16" v-loading="loading">
           <template #header>
             <div class="card-header">
               <span>策略列表 <span class="muted small">共 {{ filteredPolicies.length }} 条</span></span>
               <div class="toolbar">
-                <el-select v-model="pStatusFilter" style="width:150px" size="small" clearable placeholder="全部状态">
+                <el-select v-model="pStatusFilter" size="small" clearable placeholder="全部状态">
                   <el-option label="启用" value="启用"/><el-option label="禁用" value="禁用"/>
                 </el-select>
-                <el-select v-model="pRiskFilter" style="width:160px" size="small" clearable placeholder="全部风险等级">
+                <el-select v-model="pRiskFilter" size="small" clearable placeholder="全部风险等级">
                   <el-option label="高" value="高"/><el-option label="中" value="中"/><el-option label="低" value="低"/>
                 </el-select>
-                <el-input v-model="pSearch" placeholder="搜索策略名称 / 描述" style="flex:1" size="small" clearable/>
+                <el-input v-model="pSearch" placeholder="搜索策略名称 / 描述" size="small" clearable/>
                 <el-button size="small" @click="resetPolicyFilters"><el-icon><Filter /></el-icon>重置</el-button>
               </div>
             </div>
           </template>
-          <el-table :data="pagedPolicies" height="430" @selection-change="onSelectChange">
+          <el-table :data="pagedPolicies" max-height="430" @selection-change="onSelectChange">
             <el-table-column type="selection" width="42"/>
             <el-table-column label="策略名称" min-width="240"><template #default="s"><b>{{ s.row.name }}</b><br><span class="muted small">{{ s.row.description }}</span></template></el-table-column>
             <el-table-column label="风险等级" width="100"><template #default="s"><span :class="['status-tag', s.row.risk==='高'?'tag-red':s.row.risk==='中'?'tag-orange':'tag-green']">{{ s.row.risk }}</span></template></el-table-column>
@@ -79,7 +94,7 @@
             <el-table-column prop="blocked" label="拦截次数" width="130"/>
             <el-table-column label="命中率" width="150"><template #default="s"><span>{{ s.row.hit }}%</span><div class="progress-mini"><span :style="{width:s.row.hit+'%'}"></span></div></template></el-table-column>
             <el-table-column prop="updated" label="更新时间" width="150"/>
-            <el-table-column label="操作" width="180"><template #default="s"><el-button link type="primary" @click="editPolicy(s.row)">编辑</el-button><el-button link type="primary" @click="copyPolicy(s.row)">复制</el-button><el-button link type="primary" @click="togglePolicy(s.row)">{{ s.row.status==='启用'?'禁用':'启用' }}</el-button></template></el-table-column>
+            <el-table-column label="操作" width="230"><template #default="s"><el-button link type="primary" @click="editPolicy(s.row)"><el-icon><EditPen /></el-icon>编辑</el-button><el-button link type="primary" @click="copyPolicy(s.row)"><el-icon><CopyDocument /></el-icon>复制</el-button><el-button link type="primary" @click="togglePolicy(s.row)"><el-icon v-if="s.row.status==='启用'"><VideoPause /></el-icon><el-icon v-else><CircleCheck /></el-icon>{{ s.row.status==='启用'?'禁用':'启用' }}</el-button></template></el-table-column>
           </el-table>
           <div class="toolbar right mt10">
             <span class="muted small">共 {{ filteredPolicies.length }} 条</span>
@@ -88,16 +103,16 @@
         </el-card>
 
         <div class="grid-2 mt16">
-          <el-card>
+          <el-card v-loading="loading">
             <template #header><span>策略执行情况（近7天）</span></template>
             <div class="grid-2">
               <div class="mini-card"><div class="muted">总触发次数</div><h2>{{ execStats.totalTrigger }}</h2><span class="muted small">累计统计</span></div>
-              <div class="mini-card"><div class="muted">总拦截次数</div><h2 style="color:#f45050">{{ execStats.totalBlocked }}</h2><span class="muted small">累计统计</span></div>
+              <div class="mini-card"><div class="muted">总拦截次数</div><h2 class="num-red">{{ execStats.totalBlocked }}</h2><span class="muted small">累计统计</span></div>
               <div class="mini-card"><div class="muted">平均命中率</div><h2>{{ execStats.avgHit }}%</h2><span class="muted small">所有策略</span></div>
-              <div class="mini-card"><div class="muted">策略总数</div><h2 style="color:#1677ff">{{ policyKpi.total }}</h2><span class="muted small">{{ policyKpi.enabled }} 项启用</span></div>
+              <div class="mini-card"><div class="muted">策略总数</div><h2 class="num-blue">{{ policyKpi.total }}</h2><span class="muted small">{{ policyKpi.enabled }} 项启用</span></div>
             </div>
           </el-card>
-          <el-card>
+          <el-card v-loading="loading">
             <template #header><span>最近触发的策略</span></template>
             <el-table :data="policyRows.slice(0,5)" size="small">
               <el-table-column prop="name" label="策略名称"/>
@@ -110,12 +125,10 @@
       </main>
 
       <aside class="side-list">
-        <el-card>
-          <template #header><span>策略风险分布</span></template>
+        <el-card v-loading="kpiLoading">
+          <template #header><span style="display:inline-flex;align-items:center;gap:6px"><el-icon style="color:#1677ff"><Warning /></el-icon>策略风险分布</span></template>
           <div style="display:flex;align-items:center;gap:16px">
-            <div class="donut" :style="{background:policyRiskGradient}">
-              <div><div class="big">{{ policyKpi.total }}</div><div class="small muted">总数</div></div>
-            </div>
+            <DonutChart :data="policyRiskData" :centerText="String(policyKpi.total)" centerSub="总数" style="width:108px;height:108px;flex-shrink:0"/>
             <div class="legend">
               <div class="legend-row"><span class="dot red"></span><span>高危</span><b>{{ policyKpi.highRisk }} ({{ total > 0 ? Math.round(policyKpi.highRisk/total*100) : 0 }}%)</b></div>
               <div class="legend-row"><span class="dot orange"></span><span>中危</span><b>{{ policyKpi.midRisk }} ({{ total > 0 ? Math.round(policyKpi.midRisk/total*100) : 0 }}%)</b></div>
@@ -124,24 +137,28 @@
           </div>
         </el-card>
 
-        <el-card>
-          <template #header><span>策略触发统计（累计）</span></template>
-          <div ref="policyTrendRef" style="width:100%;height:200px"></div>
+        <el-card v-loading="loading">
+          <template #header><span style="display:inline-flex;align-items:center;gap:6px"><el-icon style="color:#1677ff"><Histogram /></el-icon>策略触发统计（累计）</span></template>
+          <div ref="policyTrendRef" class="trend-chart"></div>
         </el-card>
       </aside>
     </div>
 
     <div v-else class="templates-section">
+      <div class="muted small" style="margin-bottom:10px">以下为内置示例模板（仅作创建策略时的引导参考，非真实生效策略）。</div>
       <div class="template-grid">
         <el-card v-for="tpl in policyTemplates" :key="tpl.name" class="template-card" :class="{ 'tpl-applied': tpl.applied }">
           <div class="tpl-header">
             <span class="tpl-name">{{ tpl.name }}</span>
-            <span v-if="tpl.applied" class="status-tag tag-green">已应用</span>
-            <span v-else :class="['status-tag', tpl.risk==='高'?'tag-red':tpl.risk==='中'?'tag-orange':'tag-green']">{{ tpl.risk }}风险</span>
+            <span style="display:inline-flex;align-items:center;gap:6px">
+              <span class="status-tag tag-blue">示例模板</span>
+              <span v-if="tpl.applied" class="status-tag tag-green">已应用</span>
+              <span v-else :class="['status-tag', tpl.risk==='高'?'tag-red':tpl.risk==='中'?'tag-orange':'tag-green']">{{ tpl.risk }}风险</span>
+            </span>
           </div>
           <div class="tpl-desc muted">{{ tpl.desc }}</div>
           <div class="tpl-footer">
-            <span class="muted small">{{ tpl.action === 'BLOCK' ? '拦截操作' : tpl.action === 'APPROVAL' ? '需审批' : '告警通知' }}</span>
+            <span :class="['tpl-action', tpl.action==='BLOCK'?'act-block':tpl.action==='APPROVAL'?'act-approval':tpl.action==='ALERT'?'act-alert':'act-audit']">{{ tpl.action === 'BLOCK' ? '拦截操作' : tpl.action === 'APPROVAL' ? '需审批' : tpl.action === 'ALERT' ? '告警通知' : '审计记录' }}</span>
             <el-button size="small" :type="tpl.applied ? 'default' : 'primary'" :disabled="tpl.applied" @click="applyPolicyTemplate(tpl)">{{ tpl.applied ? '已应用' : '使用模板' }}</el-button>
           </div>
         </el-card>
@@ -156,6 +173,15 @@
       </el-form>
       <template #footer><el-button @click="showNewPolicyDialog=false">取消</el-button><el-button type="primary" @click="createPolicy">确认创建</el-button></template>
     </el-dialog>
+
+    <el-dialog v-model="showEditPolicyDialog" title="编辑策略" width="560px">
+      <el-form :model="editPolicyForm" label-width="100px">
+        <el-form-item label="策略名称"><el-input v-model="editPolicyForm.name"/></el-form-item>
+        <el-form-item label="描述"><el-input v-model="editPolicyForm.desc" type="textarea"/></el-form-item>
+        <el-form-item label="风险等级"><el-select v-model="editPolicyForm.risk" style="width:100%"><el-option label="低" value="低"/><el-option label="中" value="中"/><el-option label="高" value="高"/></el-select></el-form-item>
+      </el-form>
+      <template #footer><el-button @click="showEditPolicyDialog=false">取消</el-button><el-button type="primary" @click="saveEditPolicy">保存</el-button></template>
+    </el-dialog>
   </div>
 </template>
 
@@ -163,10 +189,12 @@
 import { ref, computed, onMounted, nextTick, onUnmounted } from 'vue';
 import { api } from '../api';
 import { ElMessage } from 'element-plus';
-import { Lock, CircleCheck, Warning, Histogram, CloseBold, Refresh, Plus, ArrowDown, Filter } from '@element-plus/icons-vue';
+import { Lock, CircleCheck, Warning, Histogram, CloseBold, Refresh, Plus, ArrowDown, Filter, EditPen, CopyDocument, VideoPause } from '@element-plus/icons-vue';
+import DonutChart from '../components/DonutChart.vue';
 import * as echarts from 'echarts';
 
 const loading = ref(false);
+const kpiLoading = ref(false);
 const policyTab = ref('policies');
 
 const policyTemplates = [
@@ -185,6 +213,9 @@ const pPage = ref(1);
 const pPageSize = ref(10);
 const selectedPolicies = ref<any[]>([]);
 const showNewPolicyDialog = ref(false);
+const showEditPolicyDialog = ref(false);
+const editingPolicy = ref<any>(null);
+const editPolicyForm = ref({ name:'', desc:'', risk:'中' });
 const policyTrendRef = ref<HTMLElement>();
 
 const policyRows = ref<any[]>([]);
@@ -204,6 +235,19 @@ function mapRisk(r: any): string {
   return '低';
 }
 
+function formatTime(v: any): string {
+  if (v == null || v === '' || v === '-' || v === 0) return '-';
+  if (typeof v === 'number') {
+    const d = new Date(v);
+    return isNaN(d.getTime()) ? '-' : d.toLocaleString();
+  }
+  const s = String(v);
+  // 后端已格式化为 yyyy-MM-dd HH:mm 的字符串，直接展示
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s;
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? '-' : d.toLocaleString();
+}
+
 function normalizePolicy(p: any) {
   if (!p) return p;
   const enabled = p.enabled === true || p.enabled === 1 || p.status === true || p.status === 1 || p.status === '启用';
@@ -217,11 +261,11 @@ function normalizePolicy(p: any) {
     trigger,
     blocked,
     hit,
-    updated: p.updated || p.updated_at || '-'
+    updated: formatTime(p.updated ?? p.updated_at)
   };
 }
 
-const total = computed(() => policyKpi.value.total || policyRows.value.length || 1);
+const total = computed(() => policyKpi.value.total || policyRows.value.length || 0);
 
 const filteredPolicies = computed(() => {
   let list = policyRows.value;
@@ -240,29 +284,63 @@ const execStats = computed(() => {
   return { totalTrigger, totalBlocked, avgHit };
 });
 
-const policyRiskGradient = computed(() => {
-  const t = total.value;
-  const highPct = t > 0 ? Math.round(policyKpi.value.highRisk / t * 100) : 0;
-  const midPct = t > 0 ? Math.round(policyKpi.value.midRisk / t * 100) : 0;
-  return `conic-gradient(#f45050 0 ${highPct}%,#f59e0b ${highPct}% ${highPct+midPct}%,#20b26b ${highPct+midPct}% 100%)`;
-});
+const policyRiskData = computed(() => [
+  { name: '高危', value: policyKpi.value.highRisk, color: '#f45050' },
+  { name: '中危', value: policyKpi.value.midRisk, color: '#f59e0b' },
+  { name: '低危', value: policyKpi.value.lowRisk, color: '#20b26b' }
+]);
 
 function onSelectChange(rows: any[]) { selectedPolicies.value = rows; }
 
 async function togglePolicy(p: any) {
+  const prevStatus = p.status;
   try {
     const r: any = await api.agentCore.policyToggle(p.id);
     const newEnabled = r?.status === '启用' || r?.enabled === true;
     p.status = newEnabled ? '启用' : '禁用';
     ElMessage.success(`策略已${p.status}`);
   } catch {
-    // 请求失败时本地回退
-    p.status = p.status === '启用' ? '禁用' : '启用';
-    ElMessage.success(`策略已${p.status}`);
+    p.status = prevStatus; // 失败回滚状态
+    ElMessage.error('操作失败');
   }
 }
-function editPolicy(p: any) { ElMessage.info(`编辑策略: ${p.name}`); }
-function copyPolicy(p: any) { policyRows.value.push({...p, name:p.name+'(副本)', id: Date.now(), updated: new Date().toISOString().slice(0,16).replace('T',' ') }); ElMessage.success('策略已复制'); }
+function editPolicy(p: any) {
+  editingPolicy.value = p;
+  editPolicyForm.value = { name: p.name || '', desc: p.description || p.desc || '', risk: p.risk || '中' };
+  showEditPolicyDialog.value = true;
+}
+async function saveEditPolicy() {
+  if (!editPolicyForm.value.name) { ElMessage.warning('请输入策略名称'); return; }
+  const p = editingPolicy.value;
+  try {
+    await api.agentCore.policyUpdate({
+      id: p.id,
+      name: editPolicyForm.value.name,
+      description: editPolicyForm.value.desc,
+      risk: editPolicyForm.value.risk,
+    });
+    p.name = editPolicyForm.value.name;
+    p.description = editPolicyForm.value.desc;
+    p.risk = editPolicyForm.value.risk;
+    showEditPolicyDialog.value = false;
+    ElMessage.success('策略已更新');
+  } catch {
+    ElMessage.error('策略更新失败');
+  }
+}
+async function copyPolicy(p: any) {
+  try {
+    await api.agentCore.policyCreate({
+      name: `${p.name}(副本)`,
+      description: p.description || p.desc || '',
+      risk: p.risk || '中',
+    });
+    ElMessage.success('策略已复制');
+    refreshPolicies();
+  } catch {
+    ElMessage.error('策略复制失败');
+  }
+}
 async function batchEnable(status: string) {
   if (selectedPolicies.value.length === 0) { ElMessage.warning('请先勾选策略'); return; }
   const targetEnabled = status === '启用';
@@ -288,18 +366,12 @@ async function createPolicy() {
   if (!newPolicy.value.name) { ElMessage.warning('请输入策略名称'); return; }
   const tpl = appliedTemplate.value;  // 来自策略模板
   try {
-    const severityMap: Record<string,string> = { '低':'LOW','中':'MEDIUM','高':'HIGH' };
-    const r: any = await api.agentCore.policyCreate({ 
-      name: newPolicy.value.name, 
-      description: newPolicy.value.desc, 
-      severity: severityMap[newPolicy.value.risk] || 'MEDIUM',
+    // 后端 policyCreate 读取 risk 字段（中文值），直接入库 severity 列
+    await api.agentCore.policyCreate({
+      name: newPolicy.value.name,
+      description: newPolicy.value.desc,
+      risk: newPolicy.value.risk,
     });
-    const created = normalizePolicy({ 
-      ...newPolicy.value, enabled: true, trigger: 0, blocked: 0, hit: 0, 
-      updated: new Date().toISOString().slice(0,16).replace('T',' '), 
-      id: r?.id ?? Date.now(),
-    });
-    policyRows.value.unshift(created);
     // 标记来源模板已应用
     if (tpl) { tpl.applied = true; appliedTemplate.value = null; }
     showNewPolicyDialog.value = false;
@@ -308,21 +380,12 @@ async function createPolicy() {
     policyTab.value = 'policies';
     refreshPolicies();
   } catch {
-    const created = normalizePolicy({ 
-      ...newPolicy.value, enabled: true, trigger: 0, blocked: 0, hit: 0, 
-      updated: new Date().toISOString().slice(0,16).replace('T',' '), id: Date.now(),
-    });
-    policyRows.value.unshift(created);
-    if (tpl) { tpl.applied = true; appliedTemplate.value = null; }
-    showNewPolicyDialog.value = false;
-    newPolicy.value = { name:'', desc:'', risk:'中' };
-    ElMessage.success(tpl ? `已从模板「${tpl.name}」创建策略` : '策略已创建');
-    policyTab.value = 'policies';
+    ElMessage.error('策略创建失败');
   }
 }
 
-async function refreshPolicies() { loading.value=true; try { const r:any=await api.policies(); if(r?.data) { policyRows.value=r.data.map(normalizePolicy); updateTrendChart(); } } catch {} loading.value=false; }
-async function fetchPolicyKpi() { try { const r:any=await api.policyStats(); if(r?.data) policyKpi.value=r.data; } catch {} }
+async function refreshPolicies() { loading.value=true; try { const r:any=await api.policies(); if(r?.data) { policyRows.value=r.data.map(normalizePolicy); updateTrendChart(); } } catch(e:any) { console.error('加载策略列表失败', e); ElMessage.error('加载策略列表失败：' + (e?.message || '请检查后端服务')); } loading.value=false; }
+async function fetchPolicyKpi() { kpiLoading.value=true; try { const r:any=await api.policyStats(); if(r?.data) { policyKpi.value=r.data; updateTrendChart(); } } catch(e:any) { console.error('加载策略统计失败', e); ElMessage.warning('加载策略统计失败：' + (e?.message || '请检查后端服务')); } finally { kpiLoading.value=false; } }
 
 function initTrendChart() {
   if (!policyTrendRef.value) return;
@@ -332,20 +395,30 @@ function initTrendChart() {
 
 function updateTrendChart() {
   if (!policyTrendChart) return;
-  const all = policyRows.value;
-  const totalTrigger = all.reduce((s, p) => s + (p.trigger || 0), 0);
-  const totalBlocked = all.reduce((s, p) => s + (p.blocked || 0), 0);
+  // 后端 policyStats 仅返回累计触发/拦截数字，真实展示这两个 KPI
+  const trigger = policyKpi.value.todayTrigger || 0;
+  const blocked = policyKpi.value.todayBlocked || 0;
   policyTrendChart.setOption({
     tooltip: { trigger: 'axis', backgroundColor: 'rgba(10,22,40,0.9)', borderColor: 'rgba(22,119,255,0.3)', textStyle: { color: '#fff' } },
     legend: { show: false },
-    grid: { left: '3%', right: '4%', bottom: '8%', top: '10%', containLabel: true },
+    grid: { left: '3%', right: '4%', bottom: '8%', top: '12%', containLabel: true },
     xAxis: { type: 'category', data: ['累计触发', '累计拦截'], axisLabel: { color: '#8b9ab4', fontSize: 11 } },
-    yAxis: { type: 'value', min: 0, max: Math.max(totalTrigger, totalBlocked, 5), interval: 1, splitLine: { lineStyle: { color: '#f0f0f0' } }, axisLabel: { color: '#8b9ab4', fontSize: 10 } },
+    yAxis: { type: 'value', min: 0, max: Math.max(trigger, blocked, 5), splitLine: { lineStyle: { color: '#f0f0f0' } }, axisLabel: { color: '#8b9ab4', fontSize: 10 } },
     series: [
-      { name: '触发', type: 'bar', data: [totalTrigger, 0], barWidth: 40, itemStyle: { color:'#1677ff', borderRadius: [4,4,0,0] } },
-      { name: '拦截', type: 'bar', data: [0, totalBlocked], barWidth: 40, itemStyle: { color:'#f45050', borderRadius: [4,4,0,0] } }
+      {
+        name: '触发/拦截', type: 'bar', barWidth: 40,
+        data: [
+          { value: trigger, itemStyle: { color: '#1677ff', borderRadius: [4,4,0,0] } },
+          { value: blocked, itemStyle: { color: '#f45050', borderRadius: [4,4,0,0] } }
+        ],
+        label: { show: true, position: 'top', color: '#1d2129', fontSize: 11 }
+      }
     ]
   });
+}
+
+function handleResize() {
+  policyTrendChart?.resize();
 }
 
 onMounted(() => {
@@ -353,108 +426,16 @@ onMounted(() => {
   fetchPolicyKpi();
   nextTick(() => {
     initTrendChart();
-    window.addEventListener('resize', () => policyTrendChart?.resize());
+    window.addEventListener('resize', handleResize);
   });
 });
 
 onUnmounted(() => {
+  window.removeEventListener('resize', handleResize);
   policyTrendChart?.dispose();
+  policyTrendChart = null;
 });
 </script>
 
-<style scoped lang="scss">
-.policies-page { width: 100%; overflow-x: hidden; padding: 16px; box-sizing: border-box; }
-.tabs-card { margin-bottom: 16px; }
-.tabs-line { display: flex; align-items: center; gap: 4px; }
-
-.tab-link {
-  padding: 10px 20px; border-radius: 6px; font-size: 14px; color: #8b9ab4;
-  cursor: pointer; transition: all 0.2s; text-decoration: none;
-  &:hover { color: #1677ff; background: rgba(22,119,255,0.06); }
-  &.active { background: rgba(22,119,255,0.15); color: #1677ff; font-weight: 600; }
-}
-
-.security-grid { display: flex; gap: 16px; width: 100%; }
-.security-grid main { flex: 1; min-width: 0; }
-.side-list { width: 320px; flex-shrink: 0; display: flex; flex-direction: column; gap: 16px; }
-.mt16 { margin-top: 16px; }
-.mt10 { margin-top: 10px; }
-
-.kpi-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
-.kpi-card {
-  overflow: hidden; text-align: center;
-  :deep(.el-card__body) { padding: 12px 10px; overflow: hidden; }
-}
-.kpi-top { display: flex; align-items: center; justify-content: center; gap: 6px; margin-bottom: 4px; }
-.kpi-icon-inline { font-size: 13px; color: #52c41a; flex-shrink: 0; &.kpi-red-icon { color: #f45050; } }
-.kpi-title { font-size: 11px; color: #8b9ab4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.kpi-num { font-size: 22px; font-weight: 600; color: #1d2129; line-height: 1.2; &.kpi-red { color: #f45050; } }
-.kpi-sub { font-size: 10px; color: #8b9ab4; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-.card-header { display: flex; align-items: center; justify-content: space-between; width: 100%; }
-.toolbar { display: flex; align-items: center; gap: 8px; &.right { justify-content: flex-end; } }
-
-.status-tag { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; }
-.tag-blue { background: #e6f4ff; color: #1677ff; }
-.tag-green { background: #f6ffed; color: #52c41a; }
-.tag-gray { background: #f5f5f5; color: #8c8c8c; }
-.tag-orange { background: #fff7e6; color: #fa8c16; }
-.tag-red { background: #fff2f0; color: #ff4d4f; }
-
-.grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
-
-.mini-card {
-  padding: 14px; background: #f8fafc; border-radius: 8px; text-align: center;
-  h2 { font-size: 22px; font-weight: 600; color: #1d2129; margin: 6px 0; }
-}
-
-.progress-mini {
-  height: 4px; background: #f0f0f0; border-radius: 2px; margin-top: 4px; overflow: hidden;
-  span { display: block; height: 100%; background: #1677ff; border-radius: 2px; }
-}
-
-.muted { color: #8b9ab4; }
-.small { font-size: 11px; }
-
-.donut {
-  width: 100px; height: 100px; border-radius: 50%; display: flex;
-  align-items: center; justify-content: center; flex-shrink: 0;
-  div {
-    width: 60px; height: 60px; border-radius: 50%; background: #fff;
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-  }
-}
-.big { font-size: 20px; font-weight: 600; color: #1d2129; }
-.legend { flex: 1; }
-.legend-row {
-  display: flex; align-items: center; gap: 8px; font-size: 13px; color: #1d2129; margin-bottom: 6px;
-  .dot { width: 10px; height: 10px; border-radius: 50%; background: #1677ff; flex-shrink: 0;
-    &.red { background: #f45050; } &.orange { background: #f59e0b; } &.green { background: #20b26b; }
-  }
-  b { margin-left: auto; color: #1d2129; }
-}
-
-.templates-section { padding: 16px 0; }
-.template-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
-.template-card {
-  .tpl-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-  .tpl-name { font-size: 14px; font-weight: 600; color: #1d2129; }
-  .tpl-desc { font-size: 12px; line-height: 1.6; margin-bottom: 12px; min-height: 36px; }
-  .tpl-footer { display: flex; align-items: center; justify-content: space-between; }
-  &.tpl-applied { opacity: 0.65; border-color: #52c41a; }
-}
-
-@media (max-width: 1800px) { .kpi-grid { grid-template-columns: repeat(4, 1fr); } }
-@media (max-width: 1400px) { .kpi-grid { grid-template-columns: repeat(3, 1fr); } }
-@media (max-width: 1200px) {
-  .security-grid { flex-direction: column; }
-  .side-list { width: 100%; flex-direction: row; flex-wrap: wrap; > .el-card { flex: 1; min-width: 280px; } }
-  .kpi-grid { grid-template-columns: repeat(2, 1fr); }
-  .grid-2 { grid-template-columns: 1fr; }
-  .template-grid { grid-template-columns: repeat(2, 1fr); }
-}
-@media (max-width: 768px) {
-  .kpi-grid { grid-template-columns: 1fr; }
-  .template-grid { grid-template-columns: 1fr; }
-}
+<style scoped lang="scss" src="./Policies.scss">
 </style>

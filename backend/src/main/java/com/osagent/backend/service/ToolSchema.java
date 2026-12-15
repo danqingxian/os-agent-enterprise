@@ -63,10 +63,50 @@ public class ToolSchema {
             props.put("path", Map.of("type","string","description","要压缩的文件路径"));
         } else if (name.contains("file.delete")) {
             props.put("path", Map.of("type","string","description","要删除的文件路径"));
+        } else if (name.contains("file.rmtree")) {
+            props.put("path", Map.of("type","string","description","要递归删除的目录绝对路径（白名单内，禁止系统关键目录）"));
+            props.put("dryRun", Map.of("type","boolean","description","预演模式，仅列出将删除的文件数和总大小不实际删除"));
+        } else if (name.contains("file.du")) {
+            props.put("path", Map.of("type","string","description","要统计大小的目录/文件绝对路径"));
         } else if (name.contains("nginx.test_config")) {
             // nginx -t: 无参数
         } else if (name.contains("config.diff")) {
             props.put("path", Map.of("type","string","description","配置文件路径"));
+        } else if (name.contains("config.replace")) {
+            props.put("path", Map.of("type","string","description","配置文件绝对路径（白名单内）"));
+            props.put("oldText", Map.of("type","string","description","要替换/删除的原文，必须逐字精确匹配文件实际内容（含缩进/换行）"));
+            props.put("newText", Map.of("type","string","description","替换后的新内容；传空字符串表示删除该片段"));
+            props.put("diff", Map.of("type","string","description","可选：SEARCH/REPLACE 多块批量替换（与 oldText/newText 二选一）"));
+            props.put("occurrence", Map.of("type","integer","description","第几次出现，默认1"));
+            props.put("dryRun", Map.of("type","boolean","description","预演模式，仅展示变更不落盘"));
+        } else if (name.contains("config.validate")) {
+            props.put("path", Map.of("type","string","description","配置文件绝对路径（白名单内）"));
+        } else if (name.contains("file.locate")) {
+            props.put("name", Map.of("type","string","description","要定位的文件名或通配符，如 settings.xml"));
+            props.put("path", Map.of("type","string","description","搜索根目录(逗号分隔)，默认白名单根目录 /etc,/opt,/root,/home,/usr/local 等"));
+        } else if (name.contains("bin.which")) {
+            props.put("cmd", Map.of("type","string","description","命令名，如 mvn/java/nginx"));
+        } else if (name.contains("file.info")) {
+            props.put("path", Map.of("type","string","description","文件路径"));
+        } else if (name.contains("file.list")) {
+            props.put("path", Map.of("type","string","description","目录路径"));
+        } else if (name.contains("env.get")) {
+            props.put("name", Map.of("type","string","description","环境变量名，如 JAVA_HOME/M2_HOME"));
+        } else if (name.contains("file.read")) {
+            props.put("path", Map.of("type","string","description","配置文件路径（配置白名单内）"));
+        } else if (name.contains("file.diff")) {
+            props.put("path", Map.of("type","string","description","配置文件路径（配置白名单内）"));
+            props.put("content", Map.of("type","string","description","拟写入的新内容，用于与当前文件做增量比对"));
+        } else if (name.contains("config.apply")) {
+            props.put("path", Map.of("type","string","description","配置文件路径（配置白名单内）"));
+            props.put("content", Map.of("type","string","description","修改后的完整新内容"));
+            props.put("dryRun", Map.of("type","boolean","description","预演模式，仅展示变更不落盘"));
+        } else if (name.contains("config.restore")) {
+            props.put("path", Map.of("type","string","description","配置文件路径（配置白名单内）"));
+            props.put("backup", Map.of("type","string","description","指定备份文件路径，缺省自动找最新备份"));
+        } else if (name.contains("pkg.install")) {
+            props.put("pkg", Map.of("type","string","description","要安装的软件包名，多个用空格分隔，如 'nginx'"));
+            props.put("dryRun", Map.of("type","boolean","description","预演模式，仅展示安装命令不实际执行"));
         }
 
         return props;
@@ -78,7 +118,19 @@ public class ToolSchema {
         for (Map<String,Object> t : tools) {
             sb.append("- **").append(t.get("name")).append("**: ")
               .append(t.getOrDefault("title", "")).append(" (")
-              .append(t.getOrDefault("category", "")).append(")\n");
+              .append(t.getOrDefault("category", "")).append(")");
+            // 附带实际命令模板/参数 schema，让 LLM 看清工具的真实行为（读内容/查状态/定位文件等），避免意图与工具错配
+            Object template = t.getOrDefault("template", "");
+            if (template != null && !String.valueOf(template).isBlank()) {
+                sb.append("，命令: `").append(template).append("`");
+            } else {
+                // template 为空时展示 input_schema，让 LLM 能按参数定义构造调用（如 os.config.apply 的 path/content/dryRun）
+                Object schema = t.getOrDefault("input_schema", "");
+                if (schema != null && !String.valueOf(schema).isBlank()) {
+                    sb.append("，参数: ").append(String.valueOf(schema));
+                }
+            }
+            sb.append("\n");
         }
         return sb.toString();
     }

@@ -35,7 +35,7 @@
           </div>
         </el-card>
 
-        <el-card class="audit-table-card">
+        <el-card class="audit-table-card" v-loading="loading">
           <template #header>
             <div class="card-header">
               <span>日志列表</span>
@@ -76,31 +76,37 @@
         </el-card>
 
         <div class="audit-charts">
-          <el-card class="chart-card">
+          <el-card class="chart-card" v-loading="loading">
             <template #header>
               <div class="card-title">
+                <el-icon style="color:#1677ff;margin-right:6px;vertical-align:middle"><TrendCharts /></el-icon>
                 操作趋势（近7天）
-                <el-select v-model="trendMetric" size="small" style="width:100px;margin-left:auto">
+                <el-select v-model="trendMetric" size="small" style="width:110px;margin-left:auto">
                   <el-option label="全部" value="all" />
                   <el-option label="工具调用" value="tool" />
+                  <el-option label="审批操作" value="approval" />
                   <el-option label="安全拦截" value="block" />
                 </el-select>
               </div>
             </template>
-            <TrendChart :data="trendChartData" :height="220" />
+            <TrendChart v-if="hasTrendData" :data="trendChartData" :height="220" />
+            <div v-else style="height:220px;display:flex;align-items:center;justify-content:center;color:#627d92;font-size:13px">暂无趋势数据</div>
           </el-card>
-          <el-card class="chart-card">
+          <el-card class="chart-card" v-loading="loading">
             <template #header>
-              <span>操作类型分布（近7天）</span>
+              <div class="card-title">
+                <el-icon style="color:#1677ff;margin-right:6px;vertical-align:middle"><PieChart /></el-icon>
+                <span>操作类型分布（近7天）</span>
+              </div>
             </template>
             <div style="display:flex;align-items:center;gap:24px">
               <DonutChart :data="typeChartData" style="width:140px;height:140px" />
               <div class="type-legend">
                 <div class="legend-item"><span class="dot" style="background:#1677ff"></span>工具调用 <b>{{ auditStats.toolCalls }}</b></div>
-                <div class="legend-item"><span class="dot" style="background:#10b981"></span>审批操作 <b>{{ auditStats.approvals }}</b></div>
-                <div class="legend-item"><span class="dot" style="background:#8b5cf6"></span>登录登出 <b>{{ auditStats.logins }}</b></div>
+                <div class="legend-item"><span class="dot" style="background:#20b26b"></span>审批操作 <b>{{ auditStats.approvals }}</b></div>
+                <div class="legend-item"><span class="dot" style="background:#0e9cc7"></span>登录登出 <b>{{ auditStats.logins }}</b></div>
                 <div class="legend-item"><span class="dot" style="background:#f59e0b"></span>配置变更 <b>{{ auditStats.configs }}</b></div>
-                <div class="legend-item"><span class="dot" style="background:#ef4444"></span>安全拦截 <b>{{ auditStats.blocks }}</b></div>
+                <div class="legend-item"><span class="dot" style="background:#f45050"></span>安全拦截 <b>{{ auditStats.blocks }}</b></div>
               </div>
             </div>
           </el-card>
@@ -108,37 +114,55 @@
       </main>
 
       <aside class="audit-sidebar">
-        <el-card class="stats-card">
+        <el-card class="stats-card" v-loading="loading">
           <template #header>
-            <span>统计概览</span>
+            <div style="display:flex;align-items:center">
+              <el-icon style="color:#1677ff;margin-right:6px"><Histogram /></el-icon>
+              <span>统计概览</span>
+            </div>
           </template>
           <div class="stats-grid">
-            <div class="stat-card">
-              <div class="stat-label">今日日志数</div>
-              <div class="stat-value">{{ auditStats.today }}</div>
-              <div class="stat-trend">{{ auditStats.todayTrend }}</div>
+            <div class="stat-card blue">
+              <div class="stat-icon"><el-icon><DataLine /></el-icon></div>
+              <div class="stat-body">
+                <div class="stat-label">今日日志数</div>
+                <div class="stat-value">{{ auditStats.today }}</div>
+                <div class="stat-trend">{{ auditStats.todayTrend }}</div>
+              </div>
             </div>
             <div class="stat-card red">
-              <div class="stat-label">拦截事件</div>
-              <div class="stat-value">{{ auditStats.blocks }}</div>
-              <div class="stat-trend negative">-12.0%</div>
+              <div class="stat-icon"><el-icon><CircleCloseFilled /></el-icon></div>
+              <div class="stat-body">
+                <div class="stat-label">拦截事件</div>
+                <div class="stat-value">{{ auditStats.blocks }}</div>
+                <div class="stat-trend negative">{{ calcTrendPct(statsData.value?.trendBlocks) }}</div>
+              </div>
             </div>
-            <div class="stat-card red">
-              <div class="stat-label">高危操作</div>
-              <div class="stat-value">{{ auditStats.highRisk }}</div>
-              <div class="stat-trend">+33.3%</div>
+            <div class="stat-card orange">
+              <div class="stat-icon"><el-icon><WarningFilled /></el-icon></div>
+              <div class="stat-body">
+                <div class="stat-label">高危操作</div>
+                <div class="stat-value">{{ auditStats.highRisk }}</div>
+                <div class="stat-trend">{{ highRiskRate }} 占日志</div>
+              </div>
             </div>
-            <div class="stat-card">
-              <div class="stat-label">平均响应</div>
-              <div class="stat-value">{{ auditStats.avgResponseTime }}s</div>
-              <div class="stat-trend">{{ auditStats.responseTrend }}</div>
+            <div class="stat-card cyan">
+              <div class="stat-icon"><el-icon><Timer /></el-icon></div>
+              <div class="stat-body">
+                <div class="stat-label">平均响应</div>
+                <div class="stat-value">{{ auditStats.avgResponseTime }}<span class="unit">s</span></div>
+                <div class="stat-trend">{{ auditStats.responseTrend }}</div>
+              </div>
             </div>
           </div>
         </el-card>
 
-        <el-card class="risk-dist-card">
+        <el-card class="risk-dist-card" v-loading="loading">
           <template #header>
-            <span>风险等级分布（近7天）</span>
+            <div style="display:flex;align-items:center">
+              <el-icon style="color:#1677ff;margin-right:6px"><Warning /></el-icon>
+              <span>风险等级分布（近7天）</span>
+            </div>
           </template>
           <div :class="['risk-row', 'high']">
             <span class="risk-label">高危</span>
@@ -157,11 +181,15 @@
           </div>
         </el-card>
 
-        <el-card class="alert-list-card">
+        <el-card class="alert-list-card" v-loading="loading">
           <template #header>
             <div class="card-title">
-              最近安全拦截
-              <el-button link type="primary" @click="auditTab = 'security'">查看全部 ›</el-button>
+              <el-icon style="color:#1677ff;margin-right:6px;vertical-align:middle"><CircleCloseFilled /></el-icon>
+              <span>最近安全拦截</span>
+              <el-button link type="primary" @click="auditTab = 'security'">
+                查看全部
+                <el-icon style="font-size:12px;vertical-align:middle"><ArrowRight /></el-icon>
+              </el-button>
             </div>
           </template>
           <div v-for="b in securityBlocks.slice(0, 3)" :key="b.time" class="alert-item">
@@ -171,14 +199,17 @@
             </div>
             <div class="alert-time">{{ b.time }}</div>
           </div>
-          <div v-if="securityBlocks.length === 0" style="text-align:center;padding:20px;color:#6b7280;font-size:13px">
+          <div v-if="securityBlocks.length === 0" style="text-align:center;padding:20px;color:#627d92;font-size:13px">
             暂无拦截记录
           </div>
         </el-card>
 
-        <el-card class="storage-card">
+        <el-card class="storage-card" v-loading="loading">
           <template #header>
-            <span>导出与存储策略</span>
+            <div style="display:flex;align-items:center">
+              <el-icon style="color:#1677ff;margin-right:6px"><Folder /></el-icon>
+              <span>导出与存储策略</span>
+            </div>
           </template>
           <div class="storage-row">
             <span class="storage-label">日志保留周期</span>
@@ -202,7 +233,6 @@
           </div>
           <div class="storage-actions">
             <el-button @click="exportAllLogs"><el-icon><Download /></el-icon>导出</el-button>
-            <el-button type="primary" @click="archiveNow"><el-icon><Folder /></el-icon>归档</el-button>
           </div>
         </el-card>
       </aside>
@@ -239,6 +269,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { api } from '../api';
 import { ElMessage } from 'element-plus';
+import { TrendCharts, PieChart, Histogram, Warning, CircleCloseFilled, Folder, ArrowRight, Filter, Refresh, Download, DataLine, WarningFilled, Timer } from '@element-plus/icons-vue';
 import TrendChart from '../components/TrendChart.vue';
 import DonutChart from '../components/DonutChart.vue';
 
@@ -277,13 +308,21 @@ const logRows = ref<any[]>([]);
 
 const nodes = computed(() => [...new Set(logRows.value.map((l: any) => l.node))]);
 const users = computed(() => [...new Set(logRows.value.map((l: any) => l.user))]);
-const opTypes = ['工具调用', '审批通过', '审批驳回', '登录', '安全拦截', '配置变更'];
-const riskLevels = ['高', '中', '低'];
+const opTypes = computed(() => [...new Set(logRows.value.map((l: any) => l.type))]);
+const riskLevels = computed(() => [...new Set(logRows.value.map((l: any) => l.risk))]);
 
 const securityBlocks = computed(() => logRows.value.filter((l: any) => l.type === '安全拦截'));
 
 const filteredLogs = computed(() => {
   let list = logRows.value;
+  if (dateFilter.value && Array.isArray(dateFilter.value) && dateFilter.value.length === 2) {
+    const start = new Date(dateFilter.value[0]).getTime();
+    const end = new Date(dateFilter.value[1]).getTime() + 24 * 3600 * 1000 - 1;
+    list = list.filter((l: any) => {
+      const t = new Date(String(l.time).replace('T', ' ')).getTime();
+      return Number.isNaN(t) || (t >= start && t <= end);
+    });
+  }
   if (searchQuery.value) {
     const q = searchQuery.value.toLowerCase();
     list = list.filter((l: any) => l.object.toLowerCase().includes(q) || l.session.toLowerCase().includes(q) || l.type.toLowerCase().includes(q));
@@ -294,6 +333,7 @@ const filteredLogs = computed(() => {
   if (userFilter.value) list = list.filter((l: any) => l.user === userFilter.value);
   if (auditTab.value === 'security') list = list.filter((l: any) => l.type === '安全拦截' || l.risk === '高');
   if (auditTab.value === 'policy') list = list.filter((l: any) => l.type === '审批通过' || l.type === '审批驳回');
+  if (auditTab.value === 'system') list = list.filter((l: any) => l.type === '配置变更' || l.type === '登录');
   return list;
 });
 
@@ -329,42 +369,59 @@ const storageStats = computed(() => statsData.value.storage || {
   usagePercent: 0
 });
 
-const trendChartData = computed(() => ({
-  dates: statsData.value.trendDates || generateDefaultDates(),
-  datasets: [
-    { name: '工具调用', data: statsData.value.trendToolCalls || generateDefaultTrend(100, 15), color: '#1677ff' },
-    { name: '审批操作', data: statsData.value.trendApprovals || generateDefaultTrend(140, 10), color: '#10b981' },
-    { name: '安全拦截', data: statsData.value.trendBlocks || generateDefaultTrend(155, 8), color: '#f59e0b' }
-  ]
-}));
+const trendChartData = computed(() => {
+  const dates = statsData.value.trendDates || [];
+  const datasets: { name: string; data: number[]; color: string }[] = [];
+  if (trendMetric.value === 'tool') {
+    datasets.push({ name: '工具调用', data: statsData.value.trendToolCalls || [], color: '#1677ff' });
+  } else if (trendMetric.value === 'approval') {
+    datasets.push({ name: '审批操作', data: statsData.value.trendApprovals || [], color: '#20b26b' });
+  } else if (trendMetric.value === 'block') {
+    datasets.push({ name: '安全拦截', data: statsData.value.trendBlocks || [], color: '#f59e0b' });
+  } else {
+    datasets.push(
+      { name: '工具调用', data: statsData.value.trendToolCalls || [], color: '#1677ff' },
+      { name: '审批操作', data: statsData.value.trendApprovals || [], color: '#20b26b' },
+      { name: '安全拦截', data: statsData.value.trendBlocks || [], color: '#f59e0b' }
+    );
+  }
+  return { dates, datasets };
+});
+
+const hasTrendData = computed(() =>
+  (statsData.value.trendToolCalls?.length || 0) > 0 ||
+  (statsData.value.trendApprovals?.length || 0) > 0 ||
+  (statsData.value.trendBlocks?.length || 0) > 0
+);
 
 const typeChartData = computed(() => {
   const s = auditStats.value;
   const total = s.total || 1;
   return [
     { name: '工具调用', value: s.toolCalls, color: '#1677ff' },
-    { name: '审批操作', value: s.approvals, color: '#10b981' },
-    { name: '登录登出', value: s.logins, color: '#8b5cf6' },
+    { name: '审批操作', value: s.approvals, color: '#20b26b' },
+    { name: '登录登出', value: s.logins, color: '#0e9cc7' },
     { name: '配置变更', value: s.configs, color: '#f59e0b' },
-    { name: '安全拦截', value: s.blocks, color: '#ef4444' }
+    { name: '安全拦截', value: s.blocks, color: '#f45050' }
   ];
 });
 
-function generateDefaultDates() {
-  const dates = [];
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    dates.push(`${d.getMonth() + 1}/${d.getDate()}`);
-  }
-  return dates;
-}
-
-function generateDefaultTrend(base: number, variance: number) {
-  return Array.from({ length: 7 }, () => base + Math.floor(Math.random() * variance * 2 - variance));
-}
-
 function riskBarPct(v: number) { return Math.min(100, (v / 50) * 100); }
+
+// 高危操作在全部日志中的真实占比
+const highRiskRate = computed(() => {
+  const total = auditStats.value.total;
+  return total ? ((auditStats.value.highRisk / total) * 100).toFixed(1) + '%' : '0.0%';
+});
+
+function calcTrendPct(series: number[] | undefined): string {
+  if (!series || series.length < 2) return '-';
+  const prev = series[series.length - 2];
+  const last = series[series.length - 1];
+  if (!prev) return '-';
+  const pct = ((last - prev) / prev) * 100;
+  return (pct >= 0 ? '+' : '') + pct.toFixed(1) + '%';
+}
 
 function typeTagClass(t: string) {
   if (t === '安全拦截') return 'tag-red';
@@ -412,9 +469,9 @@ async function refreshAudit() {
         storage: d.storage || statsData.value.storage
       };
     }
-  } catch { /* keep existing data */ }
-  loading.value = false;
-  ElMessage.success('日志已刷新');
+    ElMessage.success('日志已刷新');
+  } catch { ElMessage.error('审计数据加载失败'); }
+  finally { loading.value = false; }
 }
 
 function exportLogs() {
@@ -430,10 +487,31 @@ function exportLogs() {
   ElMessage.success('日志已导出');
 }
 
-function exportAllLogs() { ElMessage.info('全部日志导出中...'); }
-function archiveNow() { ElMessage.success('手动归档已触发'); }
+function escapeCsv(v: any): string {
+  const s = v == null ? '' : String(v);
+  if (/[",\n\r]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+  return s;
+}
+
+function exportAllLogs() {
+  const headers = ['时间', '会话ID', '节点', '用户', '操作类型', '操作对象', '风险', '结果', '耗时'];
+  const rows = filteredLogs.value.map((l: any) =>
+    [l.time, l.session, l.node, l.user, l.type, l.object, l.risk, l.result, l.cost].map(escapeCsv).join(',')
+  );
+  const csv = '\uFEFF' + headers.join(',') + '\n' + rows.join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const d = new Date();
+  a.href = url;
+  a.download = `audit-logs-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+  ElMessage.success('全部日志已导出');
+}
 
 onMounted(async () => {
+  loading.value = true;
   try {
     const [r1, r2] = await Promise.all([
       api.audit(),
@@ -454,7 +532,8 @@ onMounted(async () => {
         storage: d.storage || statsData.value.storage
       };
     }
-  } catch { /* keep empty */ }
+  } catch { ElMessage.error('审计数据加载失败'); }
+  finally { loading.value = false; }
 });
 </script>
 
@@ -475,8 +554,8 @@ onMounted(async () => {
   display: flex;
   gap: 0;
   padding: 4px;
-  background: rgba(0, 0, 0, 0.1);
-  border-radius: 8px;
+  background: #eef2f7;
+  border-radius: 10px;
 }
 
 .tab-btn {
@@ -484,22 +563,23 @@ onMounted(async () => {
   padding: 12px 20px;
   border: none;
   background: transparent;
-  color: #8b9ab4;
+  color: #627d92;
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
-  border-radius: 6px;
-  transition: all 0.2s;
+  border-radius: 8px;
+  transition: color 0.2s, background-color 0.2s, box-shadow 0.2s;
 }
 
 .tab-btn:hover {
-  color: #fff;
+  color: #1677ff;
 }
 
 .tab-btn.active {
-  background: rgba(22, 119, 255, 0.25);
-  color: #40a9ff;
+  background: linear-gradient(135deg, #1677ff 0%, #2f86ff 60%, #35a7ff 100%);
+  color: #fff;
   font-weight: 600;
+  box-shadow: 0 4px 12px rgba(22, 119, 255, 0.3);
 }
 
 .audit-main {
@@ -577,7 +657,7 @@ onMounted(async () => {
     align-items: center;
     gap: 8px;
     font-size: 13px;
-    color: #6b7280;
+    color: #627d92;
     margin-bottom: 8px;
 
     .dot {
@@ -588,7 +668,7 @@ onMounted(async () => {
 
     b {
       margin-left: auto;
-      color: #1f2937;
+      color: #102a43;
       font-weight: 600;
     }
   }
@@ -597,39 +677,101 @@ onMounted(async () => {
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
+  gap: 10px;
 }
 
 .stat-card {
-  padding: 12px;
-  background: rgba(0, 0, 0, 0.1);
-  border-radius: 8px;
-  text-align: center;
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 12px 10px;
+  border-radius: 12px;
+  border: 1px solid #edf1f7;
+  background: #fff;
+  overflow: hidden;
+  transition: transform 0.2s var(--ease), box-shadow 0.2s var(--ease), border-color 0.2s var(--ease);
 
-  &.red .stat-value {
-    color: #ff4d4f;
+  // 顶部语义色渐变细条
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
   }
+
+  &:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(30, 55, 90, 0.1);
+  }
+
+  // 语义色变体：淡底渐变 + 描边 + 细条 + 图标泡 + 数字
+  &.blue   { --sc: #1677ff; --sc-rgb: 22, 119, 255; }
+  &.red    { --sc: #f45050; --sc-rgb: 244, 80, 80; }
+  &.orange { --sc: #d98400; --sc-rgb: 217, 132, 0; }
+  &.cyan   { --sc: #0e9cc7; --sc-rgb: 14, 156, 199; }
+
+  background: linear-gradient(180deg, rgba(var(--sc-rgb), 0.07), #fff 55%);
+  border-color: rgba(var(--sc-rgb), 0.16);
+  &::before { background: linear-gradient(90deg, var(--sc), rgba(var(--sc-rgb), 0.45)); }
+  .stat-icon { background: rgba(var(--sc-rgb), 0.12); color: var(--sc); }
+  .stat-value { color: var(--sc); }
+}
+
+.stat-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-size: 17px;
+  flex-shrink: 0;
+}
+
+.stat-body {
+  flex: 1;
+  min-width: 0;
 }
 
 .stat-label {
   font-size: 12px;
-  color: #8b9ab4;
+  color: #627d92;
   margin-bottom: 4px;
 }
 
 .stat-value {
-  font-size: 24px;
-  font-weight: 600;
-  color: #fff;
-  margin-bottom: 4px;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+
+  .unit {
+    font-size: 13px;
+    font-weight: 600;
+    margin-left: 2px;
+    opacity: 0.7;
+  }
 }
 
 .stat-trend {
   font-size: 12px;
-  color: #52c41a;
+  color: #158a54;
+  margin-top: 4px;
 
   &.negative {
-    color: #ff4d4f;
+    color: #d44545;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stat-card {
+    transition: none;
+    &:hover {
+      transform: none;
+    }
   }
 }
 
@@ -669,9 +811,9 @@ onMounted(async () => {
   }
 }
 
-.risk-row.high .risk-bar span { background: #ff4d4f; }
-.risk-row.medium .risk-bar span { background: #fa8c16; }
-.risk-row.low .risk-bar span { background: #52c41a; }
+.risk-row.high .risk-bar span { background: #f45050; }
+.risk-row.medium .risk-bar span { background: #d98400; }
+.risk-row.low .risk-bar span { background: #20b26b; }
 
 .risk-value {
   width: 32px;
@@ -689,7 +831,7 @@ onMounted(async () => {
   justify-content: space-between;
   align-items: flex-start;
   padding: 12px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid #edf1f7;
 
   &:last-child {
     border-bottom: none;
@@ -699,18 +841,18 @@ onMounted(async () => {
 .alert-content {
   flex: 1;
   font-size: 13px;
-  color: #fff;
+  color: #1f2e48;
 }
 
 .alert-node {
   font-size: 11px;
-  color: #8b9ab4;
+  color: #627d92;
   margin-top: 4px;
 }
 
 .alert-time {
   font-size: 11px;
-  color: #8b9ab4;
+  color: #627d92;
   white-space: nowrap;
 }
 
@@ -727,15 +869,15 @@ onMounted(async () => {
 
 .storage-label {
   font-size: 13px;
-  color: #8b9ab4;
+  color: #627d92;
 }
 
 .storage-value {
   font-size: 13px;
-  color: #fff;
+  color: #0f1f3d;
 
-  &.success { color: #52c41a; }
-  &.warning { color: #fa8c16; }
+  &.success { color: #20b26b; }
+  &.warning { color: #d98400; }
 }
 
 .storage-actions {
@@ -752,15 +894,15 @@ onMounted(async () => {
   font-weight: 500;
 }
 
-.tag-blue { background: #e6f4ff; color: #1677ff; }
-.tag-green { background: #f6ffed; color: #52c41a; }
-.tag-purple { background: #f9f0ff; color: #722ed1; }
-.tag-orange { background: #fff7e6; color: #fa8c16; }
-.tag-red { background: #fff2f0; color: #ff4d4f; }
-.tag-gray { background: #f5f5f5; color: #8c8c8c; }
+.tag-blue { background: #eaf2ff; color: #1677ff; }
+.tag-green { background: #e7f8ef; color: #20b26b; }
+.tag-purple { background: #e0f2fe; color: #0e9cc7; }
+.tag-orange { background: #fff6e6; color: #d98400; }
+.tag-red { background: #ffecec; color: #f45050; }
+.tag-gray { background: #eef2f7; color: #627d92; }
 
-.result-tag.success { background: #f6ffed; color: #52c41a; }
-.result-tag.fail { background: #fff2f0; color: #ff4d4f; }
+.result-tag.success { background: #e7f8ef; color: #20b26b; }
+.result-tag.fail { background: #ffecec; color: #f45050; }
 
 @media (max-width: 1200px) {
   .audit-main {

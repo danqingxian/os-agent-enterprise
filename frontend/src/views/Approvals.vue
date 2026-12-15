@@ -16,7 +16,7 @@
     </div>
 
     <!-- KPI 卡片 -->
-    <div class="approvals-kpi-grid">
+    <div class="approvals-kpi-grid" v-loading="loadingList">
       <div class="approval-kpi-card">
         <div class="kpi-info">
           <div class="kpi-label">待审批</div>
@@ -27,7 +27,7 @@
       <div class="approval-kpi-card">
         <div class="kpi-info">
           <div class="kpi-label">已通过</div>
-          <div class="kpi-value" style="color:#10b981">{{ doneList.length }}</div>
+          <div class="kpi-value" style="color:#20b26b">{{ doneList.length }}</div>
         </div>
         <div class="kpi-icon success"><el-icon><CircleCheck /></el-icon></div>
       </div>
@@ -50,43 +50,40 @@
         </div>
 
         <div class="filter-section">
-          <div class="filter-label">审批类型</div>
+          <div class="filter-label"><el-icon><Tickets /></el-icon>审批类型</div>
           <el-checkbox-group v-model="typeFilter" style="display:grid;gap:10px">
-            <el-checkbox label="高危命令执行"/>
-            <el-checkbox label="系统变更"/>
-            <el-checkbox label="文件操作"/>
-            <el-checkbox label="服务管理"/>
-            <el-checkbox label="账号权限"/>
+            <el-checkbox :model-value="typeFilter.length === 0" @change="typeFilter = []">全部类型</el-checkbox>
+            <el-checkbox v-for="t in typeOptions" :key="t" :value="t">{{ t }}</el-checkbox>
           </el-checkbox-group>
         </div>
 
         <div class="filter-section">
-          <div class="filter-label">风险等级</div>
+          <div class="filter-label"><el-icon><Warning /></el-icon>风险等级</div>
           <el-checkbox-group v-model="riskFilter" style="display:grid;gap:10px">
-            <el-checkbox label="严重"/>
-            <el-checkbox label="警告"/>
-            <el-checkbox label="信息"/>
+            <el-checkbox value="严重" label="严重"/>
+            <el-checkbox value="警告" label="警告"/>
+            <el-checkbox value="信息" label="信息"/>
           </el-checkbox-group>
         </div>
 
         <div class="filter-section">
-          <div class="filter-label">状态</div>
+          <div class="filter-label"><el-icon><Flag /></el-icon>状态</div>
           <el-radio-group v-model="statusFilter" style="display:grid;gap:10px">
-            <el-radio label="">全部</el-radio>
-            <el-radio label="待审批">待审批</el-radio>
-            <el-radio label="已通过">已通过</el-radio>
-            <el-radio label="已驳回">已驳回</el-radio>
+            <el-radio value="">全部</el-radio>
+            <el-radio value="待审批">待审批</el-radio>
+            <el-radio value="已通过">已通过</el-radio>
+            <el-radio value="已驳回">已驳回</el-radio>
           </el-radio-group>
         </div>
 
         <div class="filter-section">
-          <div class="filter-label">创建时间</div>
+          <div class="filter-label"><el-icon><Calendar /></el-icon>创建时间</div>
           <el-date-picker v-model="dateFilter" type="daterange" start-placeholder="开始日期" end-placeholder="结束日期" style="width:100%" size="large"/>
         </div>
 
         <div class="filter-actions">
-          <el-button style="flex:1" @click="resetFilters">重置</el-button>
-          <el-button type="primary" style="flex:1" @click="refreshApprovals">查询</el-button>
+          <el-button style="flex:1" @click="resetFilters"><el-icon><Refresh /></el-icon>重置</el-button>
+          <el-button type="primary" style="flex:1" @click="refreshApprovals"><el-icon><Search /></el-icon>查询</el-button>
         </div>
       </aside>
 
@@ -101,7 +98,7 @@
           </el-select>
         </div>
 
-        <div class="approval-list">
+        <div class="approval-list" v-loading="loadingList">
           <div v-for="a in pagedList" :key="a.id" :class="['approval-card-item', selectedApproval?.id === a.id ? 'active' : '']" @click="selectApproval(a)">
             <div class="card-header">
               <span class="card-title">{{ a.title || '-' }}</span>
@@ -110,7 +107,7 @@
           <div class="card-meta">会话ID：{{ a.session || '-' }}　　节点：{{ a.node || '-' }}　　{{ a.created || '-' }}</div>
           <div class="card-tags">
             <span :class="['status-tag', a.risk === '严重' ? 'tag-red' : a.risk === '警告' ? 'tag-orange' : 'tag-blue']">{{ a.risk || '-' }}</span>
-            <span style="font-size:12px;color:#6b7280">类型：{{ a.type || '-' }}</span>
+            <span style="font-size:12px;color:#627d92">类型：{{ a.type || '-' }}</span>
           </div>
           <div class="card-desc">{{ a.plan || '暂无执行计划' }}</div>
           </div>
@@ -128,13 +125,12 @@
             :total="filteredList.length"
             :page-size="pageSize"
             v-model:current-page="currentPage"
-            @current-change="currentPage = 1"
           />
         </div>
       </div>
 
       <!-- 右侧详情面板 -->
-      <aside class="approval-detail-panel" v-if="selectedApproval">
+      <aside class="approval-detail-panel" v-if="selectedApproval" v-loading="loadingDetail">
         <div class="detail-header">
           <div class="detail-title">
             <span class="title-text">审批详情</span>
@@ -201,7 +197,7 @@
                 </div>
               </el-tab-pane>
               <el-tab-pane label="命令输出" name="cmd">
-                <div class="code-plan" v-if="commandOutput" style="background:#f8fafc;color:#374151;white-space:pre-wrap">{{ commandOutput }}</div>
+                <div class="code-plan" v-if="commandOutput" style="background:#f4f8fd;color:#294861;white-space:pre-wrap">{{ commandOutput }}</div>
                 <div v-else class="empty-state" style="padding:30px">
                   <span class="empty-text">暂无命令输出</span>
                 </div>
@@ -219,10 +215,10 @@
               </el-tab-pane>
               <el-tab-pane label="知识库" name="kb">
                 <div v-if="kbReferences.length > 0">
-                  <div v-for="(kb, idx) in kbReferences" :key="idx" style="margin-bottom:16px;padding:12px;background:#f9fafb;border-radius:8px">
-                    <div style="font-size:13px;font-weight:500;color:#1f2937;margin-bottom:6px">{{ kb.doc }}</div>
-                    <div style="font-size:12px;color:#6b7280;margin-bottom:4px">相似度：{{ (kb.similarity * 100).toFixed(0) }}%</div>
-                    <div style="font-size:13px;color:#4b5563">建议：{{ kb.suggestion }}</div>
+                  <div v-for="(kb, idx) in kbReferences" :key="idx" style="margin-bottom:16px;padding:12px;background:#f4f8fd;border-radius:8px">
+                    <div style="font-size:13px;font-weight:500;color:#102a43;margin-bottom:6px">{{ kb.doc }}</div>
+                    <div style="font-size:12px;color:#627d92;margin-bottom:4px">相似度：{{ (kb.similarity * 100).toFixed(0) }}%</div>
+                    <div style="font-size:13px;color:#294861">建议：{{ kb.suggestion }}</div>
                   </div>
                 </div>
                 <div v-else class="empty-state" style="padding:30px">
@@ -236,9 +232,8 @@
           <div class="approval-actions" v-if="selectedApproval.status === '待审批'">
             <el-input v-model="approvalComment" type="textarea" :rows="3" placeholder="请输入审批意见（可选）" class="comment-input"/>
             <div class="action-buttons">
-              <el-button type="danger" @click="rejectApproval">驳回</el-button>
-              <el-button type="warning" plain @click="requestMore">待补充</el-button>
-              <el-button type="success" @click="approveApproval(true)">通过并执行</el-button>
+              <el-button type="danger" @click="rejectApproval"><el-icon><Close /></el-icon>驳回</el-button>
+              <el-button type="success" @click="approveApproval"><el-icon><CircleCheck /></el-icon>通过并执行</el-button>
             </div>
           </div>
           <div v-else class="empty-state" style="padding:30px">
@@ -261,6 +256,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from "vue";
+import { Tickets, Warning, Flag, Calendar, Refresh, Search, Close, CircleCheck } from "@element-plus/icons-vue";
 import { api } from "../api";
 import { useAuth } from "../stores/auth";
 import { ElMessage } from "element-plus";
@@ -280,6 +276,8 @@ const pageSize = ref(10);
 const selectedApproval = ref<any>(null);
 const approvalComment = ref("");
 const evidenceTab = ref("disk");
+const loadingList = ref(false);
+const loadingDetail = ref(false);
 
 const approvalsAll = ref<any[]>([]);
 
@@ -307,6 +305,15 @@ const activeApprovals = computed(() => {
   return doneList.value;
 });
 
+// 审批类型选项：从数据动态去重生成
+const typeOptions = computed(() => {
+  const set = new Set<string>();
+  approvalsAll.value.forEach((a) => {
+    if (a.type && a.type !== "-") set.add(a.type);
+  });
+  return Array.from(set);
+});
+
 const filteredList = computed(() => {
   let list = activeApprovals.value;
   if (searchQuery.value) {
@@ -324,6 +331,15 @@ const filteredList = computed(() => {
     list = list.filter((a) => riskFilter.value.includes(a.risk));
   if (statusFilter.value)
     list = list.filter((a) => a.status === statusFilter.value);
+  if (dateFilter.value && dateFilter.value.length === 2) {
+    const [start, end] = dateFilter.value as Date[];
+    const startTs = new Date(start).getTime();
+    const endTs = new Date(end).getTime() + 24 * 3600 * 1000 - 1;
+    list = list.filter((a) => {
+      const ts = a.createdTs ? new Date(a.createdTs).getTime() : new Date(a.created).getTime();
+      return !isNaN(ts) && ts >= startTs && ts <= endTs;
+    });
+  }
   if (sortBy.value === "risk")
     list = [...list].sort((a, b) => riskWeight(b.risk) - riskWeight(a.risk));
   return list;
@@ -354,6 +370,7 @@ async function selectApproval(a: any) {
   
   // 加载审批详情，合并到 selectedApproval
   const approvalId = a.id;
+  loadingDetail.value = true;
   try {
     // detail API 返回裸数据（不由 ApiResponse 包裹，axios 拦截器解包后就是数据）
     const data: any = await api.agentCore.approvalDetail(approvalId);
@@ -373,36 +390,31 @@ async function selectApproval(a: any) {
     intentResult.value = null;
     kbReferences.value = [];
   }
+  finally { loadingDetail.value = false; }
 }
 
-async function approveApproval(approved: boolean) {
+async function approveApproval() {
   if (!selectedApproval.value) return;
   try {
-    if (approved) {
-      await api.approve(selectedApproval.value.id, approvalComment.value);
-      ElMessage.success("审批已通过，任务将继续执行");
-    } else {
-      await api.reject(selectedApproval.value.id, approvalComment.value);
-      ElMessage.warning("审批已驳回");
-    }
-    const idx = approvalsAll.value.findIndex(
-      (a) => a.id === selectedApproval.value.id,
-    );
-    if (idx >= 0)
-      approvalsAll.value[idx].status = approved ? "已通过" : "已驳回";
-    if (selectedApproval.value)
-      selectedApproval.value.status = approved ? "已通过" : "已驳回";
+    await api.approve(selectedApproval.value.id, approvalComment.value);
+    ElMessage.success("审批已通过，任务将继续执行");
   } catch {
-    ElMessage.error("审批操作失败，请稍后重试");
+    ElMessage.error("审批失败，请稍后重试");
+    return;
   }
+  await refreshApprovals(false);
 }
 
-function rejectApproval() {
-  approveApproval(false);
-}
-
-function requestMore() {
-  ElMessage.info("已要求申请人补充信息");
+async function rejectApproval() {
+  if (!selectedApproval.value) return;
+  try {
+    await api.reject(selectedApproval.value.id, approvalComment.value);
+    ElMessage.warning("审批已驳回");
+  } catch {
+    ElMessage.error("驳回失败，请稍后重试");
+    return;
+  }
+  await refreshApprovals(false);
 }
 
 function resetFilters() {
@@ -423,6 +435,7 @@ function mapApprovalItem(item: any) {
     session: item.session_id || item.session || '-',
     node: item.node_host || item.node_name || '-',
     created: item.created_at ? fmtApprovalTs(item.created_at) : '-',
+    createdTs: item.created_at || '',
     risk: riskLabel2(riskLevel),
     riskLevel,
     // 状态: PENDING/APPROVED/REJECTED → 中文
@@ -432,7 +445,7 @@ function mapApprovalItem(item: any) {
     plan: item.plan_json ? planPreview(item.plan_json) : (item.plan || '-'),
     requester: item.requester_display || item.requester_name || '-',
     impact: item.impact || '-',
-    executeAt: '-',
+    executeAt: item.expires_at ? fmtApprovalTs(item.expires_at) : '-',
     expiresAt: item.expires_at ? fmtApprovalTs(item.expires_at) : '-',
   };
 }
@@ -459,7 +472,14 @@ function planPreview(planJson: string) {
   try {
     const p = JSON.parse(planJson);
     if (p.steps && Array.isArray(p.steps)) {
-      return '执行计划 (' + p.steps.length + '步): ' + p.steps.map((s: any) => s.tool || '?').join(', ');
+      const lines = p.steps.map((s: any, i: number) => {
+        const tool = s.tool || '?';
+        const a = s.args || {};
+        const mode = a.mode ? `[${a.mode}]` : '';
+        const path = a.path ? ` ${a.path}` : '';
+        return `${i + 1}. ${tool}${mode}${path}`;
+      });
+      return '执行计划 (' + p.steps.length + '步): ' + lines.join('; ');
     }
     return planJson.slice(0, 120);
   } catch { return planJson ? planJson.slice(0, 120) : '-'; }
@@ -472,15 +492,17 @@ function fmtApprovalTs(ts: any): string {
   return d.toLocaleString('zh-CN', { hour12: false });
 }
 
-async function refreshApprovals() {
+async function refreshApprovals(showMsg = true) {
+  loadingList.value = true;
   try {
     const r: any = await api.approvals();
     const list = Array.isArray(r?.data) ? r.data : Array.isArray(r) ? r : [];
     approvalsAll.value = list.map(mapApprovalItem);
+    if (showMsg) ElMessage.success("数据已刷新");
   } catch {
     /* keep existing data */
   }
-  ElMessage.success("数据已刷新");
+  finally { loadingList.value = false; }
 }
 
 function exportApproval() {

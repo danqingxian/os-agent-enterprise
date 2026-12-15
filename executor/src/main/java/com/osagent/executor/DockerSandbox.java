@@ -27,7 +27,7 @@ public class DockerSandbox {
     @Value("${executor.sandbox:local}") String sandboxMode;
     @Value("${executor.docker.image:alpine:3.19}") String dockerImage;
     @Value("${executor.docker.timeout:30}") int dockerTimeout;
-    @Value("${executor.docker.network:none") String dockerNetwork;
+    @Value("${executor.docker.network:none}") String dockerNetwork;
 
     private static final List<String> ALLOWED_ROOTS = List.of(
         "/var/log", "/var/tmp", "/tmp", "/opt/os-agent", "/home", "/workspace"

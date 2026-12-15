@@ -1,0 +1,8 @@
+* text=auto
+*.sh text eol=lf
+*.py text eol=lf
+*.service text eol=lf
+*.example text eol=lf
+*.conf text eol=lf
+deploy/os-agent-logpurge text eol=lf
+*.png binary

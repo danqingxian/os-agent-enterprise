@@ -4,6 +4,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Autowired;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.*;
 import java.security.MessageDigest;
@@ -16,6 +18,8 @@ import java.nio.charset.StandardCharsets;
 @Slf4j
 @Service
 public class KnowledgeAccumulationService {
+
+    private static final Logger log = LoggerFactory.getLogger(KnowledgeAccumulationService.class);
 
     @Autowired
     private JdbcTemplate jdbc;

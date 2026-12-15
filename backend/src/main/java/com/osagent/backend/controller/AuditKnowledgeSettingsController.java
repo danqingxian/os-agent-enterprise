@@ -6,8 +6,12 @@ import com.osagent.backend.dto.Requests.*;
 import com.osagent.backend.service.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
@@ -25,6 +29,11 @@ public class AuditKnowledgeSettingsController {
     private final VisionOcrService ocr;
     private final PaddleOcrService paddleOcr;
     private final HierarchicalChunkingService chunker;
+
+    @Value("${app.version:1.0.0}")
+    private String appVersion;
+    @Value("${app.build-time:2026-08-05 00:00:00}")
+    private String appBuildTime;
 
     public AuditKnowledgeSettingsController(AuditService audit, Db db, AdminQueryService q,
             EmbeddingService embedder, H2VectorStore vectorStore, RagService rag,
@@ -487,7 +496,8 @@ public class AuditKnowledgeSettingsController {
         if (results.isEmpty()) {
             // 降级纯关键词
             return ApiResponse.ok(db.list(
-                "SELECT id, title as name, content as snippet FROM knowledge_chunks WHERE content LIKE ? LIMIT 20",
+                "SELECT c.id, d.title AS name, c.content AS snippet FROM knowledge_chunks c "
+                    + "JOIN knowledge_docs d ON d.id=c.doc_id WHERE d.status='ACTIVE' AND c.content LIKE ? LIMIT 20",
                 "%" + q + "%"));
         }
         return ApiResponse.ok(results);
@@ -629,11 +639,63 @@ public class AuditKnowledgeSettingsController {
         return ApiResponse.ok(db.list("SELECT id, backup_name as name, backup_type as type, backup_size as size, status, DATE_FORMAT(created_at, '%Y-%m-%d %H:%i') as time FROM system_backups ORDER BY id DESC"));
     }
 
+    /** 备份下载：导出系统配置快照（参数、用户、角色权限、审计汇总），前端以 Blob 下载 */
+    @GetMapping("/system/backups/{id}/download")
+    public ResponseEntity<byte[]> downloadBackup(@PathVariable Long id) {
+        Map<String, Object> backup = db.opt("SELECT * FROM system_backups WHERE id=?", id)
+                .orElseThrow(() -> new IllegalArgumentException("备份记录不存在"));
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("exportedAt", java.time.LocalDateTime.now().toString().replace('T', ' '));
+        snapshot.put("appVersion", appVersion);
+        snapshot.put("backup", backup);
+        snapshot.put("settings", q.settings());
+        snapshot.put("users", db.list("SELECT id, username, display_name, email, phone, status, last_login_at, created_at FROM users ORDER BY id"));
+        snapshot.put("roles", db.list("SELECT r.role_code, r.role_name, COUNT(ur.user_id) AS user_count FROM roles r LEFT JOIN user_roles ur ON ur.role_id=r.id GROUP BY r.id, r.role_code, r.role_name ORDER BY r.id"));
+        snapshot.put("auditTotal", db.one("SELECT COUNT(*) AS c FROM audit_logs").get("c"));
+        String json = Jsons.toJson(snapshot);
+        String fileName = "backup_" + backup.get("id") + "_" + System.currentTimeMillis() + ".json";
+        return ResponseEntity.ok()
+                .header("Content-Disposition", "attachment; filename=\"" + fileName + "\"")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(json.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** 系统管理页统计：用户/角色/权限真实计数 */
+    @GetMapping("/system/stats")
+    public ApiResponse<Map<String, Object>> systemStats() {
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("version", appVersion);
+        r.put("buildTime", appBuildTime);
+        // 用户维度
+        r.put("userTotal", num("SELECT COUNT(*) AS c FROM users"));
+        r.put("userDisabled", num("SELECT COUNT(*) AS c FROM users WHERE status='DISABLED'"));
+        r.put("userOnline", num("SELECT COUNT(DISTINCT user_id) AS c FROM agent_sessions WHERE status='OPEN'"));
+        r.put("todayNew", num("SELECT COUNT(*) AS c FROM users WHERE DATE(created_at)=CURDATE()"));
+        r.put("monthNew", num("SELECT COUNT(*) AS c FROM users WHERE YEAR(created_at)=YEAR(CURDATE()) AND MONTH(created_at)=MONTH(CURDATE())"));
+        r.put("lastMonthNew", num("SELECT COUNT(*) AS c FROM users WHERE YEAR(created_at)=YEAR(CURDATE()-INTERVAL 1 MONTH) AND MONTH(created_at)=MONTH(CURDATE()-INTERVAL 1 MONTH)"));
+        // 角色维度
+        r.put("roleTotal", num("SELECT COUNT(*) AS c FROM roles"));
+        r.put("roleDistribution", db.list("SELECT r.role_code AS code, r.role_name AS name, COUNT(ur.user_id) AS cnt FROM roles r LEFT JOIN user_roles ur ON ur.role_id=r.id GROUP BY r.id, r.role_code, r.role_name ORDER BY cnt DESC, r.id"));
+        // 权限维度
+        r.put("permTotal", num("SELECT COUNT(*) AS c FROM permissions"));
+        r.put("permResources", num("SELECT COUNT(DISTINCT resource_type) AS c FROM permissions"));
+        r.put("permActions", num("SELECT COUNT(DISTINCT action) AS c FROM permissions"));
+        r.put("permAssigned", num("SELECT COUNT(*) AS c FROM role_permissions"));
+        return ApiResponse.ok(r);
+    }
+
+    private long num(String sql) {
+        return ((Number) db.one(sql).get("c")).longValue();
+    }
+
     @PostMapping("/system/notify")
     public ApiResponse<Void> notifySettings(@RequestBody Map<String, Object> body) {
         for (Map.Entry<String, Object> entry : body.entrySet()) {
             String key = "notify." + entry.getKey();
-            String value = String.valueOf(entry.getValue());
+            Object v = entry.getValue();
+            String value = (v instanceof java.util.Collection<?> col)
+                    ? String.join(",", col.stream().map(String::valueOf).toList())
+                    : String.valueOf(v);
             if (db.opt("SELECT id FROM notify_settings WHERE setting_key=?", key).isPresent())
                 db.jdbc().update("UPDATE notify_settings SET setting_value=? WHERE setting_key=?", value, key);
             else
@@ -648,6 +710,12 @@ public class AuditKnowledgeSettingsController {
         result.put("email", Boolean.parseBoolean(db.opt("SELECT setting_value FROM notify_settings WHERE setting_key='notify.email'").map(m -> (String) m.get("setting_value")).orElse("true")));
         result.put("wechat", Boolean.parseBoolean(db.opt("SELECT setting_value FROM notify_settings WHERE setting_key='notify.wechat'").map(m -> (String) m.get("setting_value")).orElse("true")));
         result.put("dingtalk", Boolean.parseBoolean(db.opt("SELECT setting_value FROM notify_settings WHERE setting_key='notify.dingtalk'").map(m -> (String) m.get("setting_value")).orElse("false")));
+        result.put("events", parseEvents(db.opt("SELECT setting_value FROM notify_settings WHERE setting_key='notify.events'").map(m -> (String) m.get("setting_value")).orElse("节点异常,任务失败,审批待办")));
         return ApiResponse.ok(result);
+    }
+
+    private List<String> parseEvents(String s) {
+        if (s == null || s.isBlank()) return new ArrayList<>();
+        return Arrays.stream(s.split(",")).map(String::trim).filter(x -> !x.isEmpty()).toList();
     }
 }

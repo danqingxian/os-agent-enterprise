@@ -3,7 +3,10 @@
 
 .approvals-container {
   padding: 20px;
-  background: linear-gradient(135deg, #f5f7fa 0%, #e4e8ec 100%);
+  background:
+    radial-gradient(56rem 38rem at 88% -6%, rgba(57, 198, 232, 0.13), transparent 62%),
+    radial-gradient(48rem 34rem at -6% 18%, rgba(22, 119, 255, 0.1), transparent 58%),
+    linear-gradient(160deg, #f3f8fe 0%, #f7fbff 55%, #edf5ff 100%);
   // min-height: calc(100vh - 64px);
 }
 
@@ -30,21 +33,21 @@
     border-radius: 8px;
     border: none;
     background: transparent;
-    color: #6b7280;
+    color: #627d92;
     font-size: 14px;
     font-weight: 500;
     cursor: pointer;
-    transition: all 0.25s ease;
+    transition: color 0.25s ease, background-color 0.25s ease, box-shadow 0.25s ease;
     
     &:hover {
-      color: #3b82f6;
-      background: rgba(59, 130, 246, 0.1);
+      color: #1677ff;
+      background: rgba(22, 119, 255, 0.1);
     }
     
     &.active {
-      background: #3b82f6;
+      background: linear-gradient(135deg, #1677ff 0%, #35a7ff 100%);
       color: #fff;
-      box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
+      box-shadow: 0 4px 14px rgba(22, 119, 255, 0.35);
     }
     
     .tab-count {
@@ -87,7 +90,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  transition: all 0.3s ease;
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
   
   &:hover {
     transform: translateY(-2px);
@@ -97,14 +100,14 @@
   .kpi-info {
     .kpi-label {
       font-size: 13px;
-      color: #6b7280;
+      color: #627d92;
       margin-bottom: 8px;
     }
     
     .kpi-value {
       font-size: 32px;
       font-weight: 700;
-      color: #1f2937;
+      color: #102a43;
       line-height: 1.2;
     }
   }
@@ -124,13 +127,14 @@
     }
     
     &.success {
-      background: linear-gradient(135deg, #10b981 0%, #34d399 100%);
+      background: linear-gradient(135deg, #20b26b 0%, #48d597 100%);
       color: #fff;
     }
     
     &.gray {
-      background: linear-gradient(135deg, #6b7280 0%, #9ca3af 100%);
+      background: linear-gradient(135deg, #5b7a99 0%, #8aa5c0 100%);
       color: #fff;
+      box-shadow: 0 8px 16px rgba(91, 122, 153, 0.24);
     }
   }
 }
@@ -174,14 +178,14 @@
   .filter-label {
     font-size: 13px;
     font-weight: 600;
-    color: #1f2937;
+    color: #102a43;
     margin-bottom: 12px;
     display: flex;
     align-items: center;
     gap: 6px;
     
     .el-icon {
-      color: #6b7280;
+      color: #627d92;
     }
   }
 }
@@ -191,7 +195,7 @@
   gap: 12px;
   margin-top: 20px;
   padding-top: 20px;
-  border-top: 1px solid #e5e7eb;
+  border-top: 1px solid #e7edf6;
 }
 
 // 审批列表
@@ -205,7 +209,7 @@
 
 .approval-list-header {
   padding: 16px 20px;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid #e7edf6;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -213,7 +217,7 @@
   .list-title {
     font-size: 14px;
     font-weight: 600;
-    color: #1f2937;
+    color: #102a43;
   }
 }
 
@@ -227,19 +231,19 @@
   padding: 16px;
   border-radius: 12px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
   margin-bottom: 10px;
   border: 2px solid transparent;
   background: #fff;
   
   &:hover {
-    background: rgba(59, 130, 246, 0.06);
+    background: rgba(22, 119, 255, 0.06);
   }
   
   &.active {
-    background: rgba(59, 130, 246, 0.1);
-    border-color: #3b82f6;
-    box-shadow: 0 4px 12px rgba(59, 130, 246, 0.15);
+    background: rgba(22, 119, 255, 0.1);
+    border-color: #1677ff;
+    box-shadow: 0 4px 12px rgba(22, 119, 255, 0.15);
   }
   
   .card-header {
@@ -251,14 +255,14 @@
     .card-title {
       font-size: 14px;
       font-weight: 600;
-      color: #1f2937;
+      color: #102a43;
       flex: 1;
     }
   }
   
   .card-meta {
     font-size: 12px;
-    color: #9ca3af;
+    color: #8398aa;
     margin-bottom: 10px;
   }
   
@@ -271,7 +275,7 @@
   
   .card-desc {
     font-size: 13px;
-    color: #6b7280;
+    color: #627d92;
     margin-top: 10px;
     line-height: 1.5;
     display: -webkit-box;
@@ -299,47 +303,47 @@
   }
   
   &.tag-red {
-    background: rgba(239, 68, 68, 0.12);
-    color: #ef4444;
-    &::before { background: #ef4444; }
+    background: rgba(244, 80, 80, 0.12);
+    color: #f45050;
+    &::before { background: #f45050; }
   }
   
   &.tag-green {
-    background: rgba(16, 185, 129, 0.12);
-    color: #10b981;
-    &::before { background: #10b981; }
+    background: rgba(32, 178, 107, 0.12);
+    color: #20b26b;
+    &::before { background: #20b26b; }
   }
   
   &.tag-orange {
-    background: rgba(245, 158, 11, 0.12);
+    background: rgba(250, 140, 22, 0.12);
     color: #f59e0b;
     &::before { background: #f59e0b; }
   }
   
   &.tag-blue {
-    background: rgba(59, 130, 246, 0.12);
-    color: #3b82f6;
-    &::before { background: #3b82f6; }
+    background: rgba(22, 119, 255, 0.12);
+    color: #1677ff;
+    &::before { background: #1677ff; }
   }
   
   &.tag-gray {
     background: rgba(107, 114, 128, 0.12);
-    color: #6b7280;
-    &::before { background: #6b7280; }
+    color: #627d92;
+    &::before { background: #627d92; }
   }
 }
 
 // 分页
 .approval-pagination {
   padding: 16px 20px;
-  border-top: 1px solid #e5e7eb;
+  border-top: 1px solid #e7edf6;
   display: flex;
   align-items: center;
   justify-content: space-between;
   
   .pagination-info {
     font-size: 13px;
-    color: #6b7280;
+    color: #627d92;
   }
 }
 
@@ -357,7 +361,7 @@
 
 .detail-header {
   padding: 16px 20px;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid #e7edf6;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -372,7 +376,7 @@
     .title-text {
       font-size: 16px;
       font-weight: 600;
-      color: #1f2937;
+      color: #102a43;
     }
   }
   
@@ -400,22 +404,22 @@
   .section-title {
     font-size: 14px;
     font-weight: 600;
-    color: #1f2937;
+    color: #102a43;
     margin-bottom: 14px;
     display: flex;
     align-items: center;
     gap: 8px;
     padding-left: 12px;
-    border-left: 3px solid #3b82f6;
+    border-left: 3px solid #1677ff;
     
     .el-icon {
-      color: #3b82f6;
+      color: #1677ff;
     }
   }
 }
 
 .detail-rows {
-  background: #f9fafb;
+  background: linear-gradient(160deg, #f7f9fc 0%, #f0f5fd 100%);
   border-radius: 12px;
   padding: 4px 0;
   
@@ -424,7 +428,7 @@
     align-items: center;
     justify-content: space-between;
     padding: 12px 16px;
-    border-bottom: 1px solid #f3f4f6;
+    border-bottom: 1px solid #eef3fa;
     
     &:last-child {
       border-bottom: none;
@@ -432,13 +436,13 @@
     
     .row-label {
       font-size: 13px;
-      color: #6b7280;
+      color: #627d92;
     }
     
     .row-value {
       font-size: 14px;
       font-weight: 500;
-      color: #1f2937;
+      color: #102a43;
       text-align: right;
     }
   }
@@ -460,7 +464,7 @@
 .approval-actions {
   margin-top: 24px;
   padding-top: 24px;
-  border-top: 1px solid #e5e7eb;
+  border-top: 1px solid #e7edf6;
   
   .comment-input {
     margin-bottom: 16px;
@@ -480,7 +484,7 @@
   align-items: center;
   justify-content: center;
   padding: 60px 20px;
-  color: #9ca3af;
+  color: #8398aa;
   
   .empty-icon {
     font-size: 64px;
@@ -507,24 +511,24 @@
   gap: 12px;
   
   &.risk-severe {
-    background: rgba(239, 68, 68, 0.08);
-    border: 1px solid rgba(239, 68, 68, 0.2);
+    background: rgba(244, 80, 80, 0.08);
+    border: 1px solid rgba(244, 80, 80, 0.2);
     
-    .alert-icon { color: #ef4444; }
+    .alert-icon { color: #f45050; }
   }
   
   &.risk-warning {
-    background: rgba(245, 158, 11, 0.08);
-    border: 1px solid rgba(245, 158, 11, 0.2);
+    background: rgba(250, 140, 22, 0.08);
+    border: 1px solid rgba(250, 140, 22, 0.2);
     
     .alert-icon { color: #f59e0b; }
   }
   
   &.risk-info {
-    background: rgba(59, 130, 246, 0.08);
-    border: 1px solid rgba(59, 130, 246, 0.2);
+    background: rgba(22, 119, 255, 0.08);
+    border: 1px solid rgba(22, 119, 255, 0.2);
     
-    .alert-icon { color: #3b82f6; }
+    .alert-icon { color: #1677ff; }
   }
   
   .alert-content {
@@ -533,13 +537,13 @@
     .alert-title {
       font-size: 14px;
       font-weight: 500;
-      color: #1f2937;
+      color: #102a43;
       margin-bottom: 4px;
     }
     
     .alert-desc {
       font-size: 13px;
-      color: #6b7280;
+      color: #627d92;
     }
   }
 }

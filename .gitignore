@@ -24,7 +24,18 @@ Desktop.ini
 # Env
 .env
 .env.local
-.env.*.local
+*.env
+.env.*
+!*.env.example
+!.env.example
+*.bak-*
+__pycache__/
+*.pyc
+logs/
+.agents/
+.trae/
+.vscode/
+skills-lock.json
 
 # Runtime data
 data/

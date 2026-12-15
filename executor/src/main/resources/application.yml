@@ -1,4 +1,5 @@
 server:
+  address: ${EXECUTOR_BIND_ADDRESS:127.0.0.1}
   port: ${EXECUTOR_PORT:8090}
 management:
   endpoints:
@@ -8,7 +9,14 @@ management:
 executor:
   shared-secret: ${EXECUTOR_SHARED_SECRET}
   workdir: ${EXECUTOR_WORKDIR:/var/lib/os-agent}
-  allow-write: ${EXECUTOR_ALLOW_WRITE:false}
+  # 原生龙芯麒麟必须保持 false；只有在 x86 主机通过 QEMU 用户态运行龙芯 rootfs 时才设为 true。
+  qemu-view: ${EXECUTOR_QEMU_VIEW:false}
+  # 可被管理的 systemd 单元。由安装脚本按 deploy.conf 的 ALLOW_UNITS 注入，
+  # 与 /etc/sudoers.d/os-agent 同源——应用层允许集合必须等于 OS 层允许集合。
+  allowed-units: ${EXECUTOR_ALLOWED_UNITS:nginx.service os-agent-backend.service os-agent-executor.service}
+  # 特权动作代理地址。配置后本进程可完全无特权运行（NoNewPrivileges=true 且无 sudo），
+  # 需要提权的动作（重启单元/nginx -t/清理归档日志）交由 actiond 以受限维护账户执行。
+  actiond-url: ${EXECUTOR_ACTIOND_URL:}
   sandbox: ${EXECUTOR_SANDBOX:local}  # local 或 docker
   docker:
     image: ${DOCKER_IMAGE:alpine:3.19}

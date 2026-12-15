@@ -2,24 +2,24 @@
   <div class="tools-page">
     <el-card class="tabs-card">
       <div class="tabs-line">
-        <div :class="['tab-link', true ? 'active' : '']">工具管理</div>
+        <div class="tab-link active">工具管理</div>
         <RouterLink class="tab-link" to="/policies">策略管理</RouterLink>
         <div class="toolbar" style="margin-left:auto">
           <el-button @click="refreshTools" :loading="loading"><el-icon><Refresh /></el-icon>刷新</el-button>
           <input type="file" ref="fileInputRef" accept=".json" style="display:none" @change="handleBatchImport"/>
-          <el-button @click="triggerBatchImport">批量导入</el-button>
-          <el-button type="primary" @click="showRegisterDialog=true"><el-icon><Plus /></el-icon>注册新工具</el-button>
+          <el-button @click="triggerBatchImport"><el-icon><Upload /></el-icon>批量导入</el-button>
+          <el-button type="primary" @click="openRegisterDialog"><el-icon><Plus /></el-icon>注册新工具</el-button>
         </div>
       </div>
     </el-card>
 
     <div class="tools-layout">
       <main>
-        <div class="kpi-grid">
+        <div class="kpi-grid" v-loading="kpiLoading">
           <el-card class="kpi-card">
             <div class="kpi-top"><el-icon class="kpi-icon-inline"><Tools /></el-icon><span class="kpi-title">工具总数</span></div>
             <div class="kpi-num">{{ toolKpiStats.total }}</div>
-            <div class="kpi-sub">较昨日 {{ toolKpiStats.totalTrend || '+0' }}</div>
+            <div class="kpi-sub">较昨日 {{ toolKpiStats.totalTrend || '-' }}</div>
           </el-card>
           <el-card class="kpi-card">
             <div class="kpi-top"><el-icon class="kpi-icon-inline"><CircleCheck /></el-icon><span class="kpi-title">已启用</span></div>
@@ -34,16 +34,16 @@
           <el-card class="kpi-card">
             <div class="kpi-top"><el-icon class="kpi-icon-inline" style="color:#1677ff"><Histogram /></el-icon><span class="kpi-title">今日调用</span></div>
             <div class="kpi-num">{{ toolKpiStats.todayCalls }}</div>
-            <div class="kpi-sub">较昨日 {{ toolKpiStats.callTrend || '+0' }}</div>
+            <div class="kpi-sub">较昨日 {{ toolKpiStats.callTrend || '-' }}</div>
           </el-card>
           <el-card class="kpi-card">
             <div class="kpi-top"><el-icon class="kpi-icon-inline kpi-red-icon"><CloseBold /></el-icon><span class="kpi-title">今日拦截</span></div>
             <div class="kpi-num kpi-red">{{ toolKpiStats.todayBlocks }}</div>
-            <div class="kpi-sub">较昨日 {{ toolKpiStats.blockTrend || '+0' }}</div>
+            <div class="kpi-sub">较昨日 {{ toolKpiStats.blockTrend || '-' }}</div>
           </el-card>
         </div>
 
-        <el-card class="mt16">
+        <el-card class="mt16" v-loading="loading">
           <template #header>
             <div class="card-header">
               <span>工具列表 <span class="muted small">共 {{ filteredTools.length }} 条</span></span>
@@ -67,12 +67,12 @@
             <el-table-column prop="title" label="描述" min-width="220"/>
             <el-table-column prop="category" label="分类" width="110"/>
             <el-table-column label="风险等级" width="100"><template #default="s"><span :class="['status-tag', s.row.risk==='高'?'tag-red':s.row.risk==='中'?'tag-orange':'tag-green']">{{ s.row.risk }}</span></template></el-table-column>
-            <el-table-column label="状态" width="90"><template #default="s"><span :class="['status-tag', s.row.status==='启用'?'tag-green':'tag-gray']">● {{ s.row.status }}</span></template></el-table-column>
+            <el-table-column label="状态" width="110"><template #default="s"><span :class="['status-tag', s.row.status==='启用'?'tag-green':'tag-gray']" style="display:inline-flex;align-items:center;gap:4px"><el-icon :style="{color: s.row.status==='启用' ? '#20b26b' : '#8b9ab4'}"><CircleCheck v-if="s.row.status==='启用'" /><CircleClose v-else /></el-icon>{{ s.row.status }}</span></template></el-table-column>
             <el-table-column prop="account" label="执行账户" width="110"/>
             <el-table-column prop="approval" label="审批策略" width="110"/>
             <el-table-column prop="calls" label="调用次数" width="100"/>
             <el-table-column prop="updated" label="更新时间" width="150"/>
-            <el-table-column label="操作" width="140"><template #default="s"><el-button link type="primary" @click.stop="selectTool(s.row)">详情</el-button><el-button link type="primary" @click.stop="toggleTool(s.row)">{{ s.row.status==='启用'?'禁用':'启用' }}</el-button><el-button link type="primary" @click.stop="testDryRun(s.row)">安全测试</el-button></template></el-table-column>
+            <el-table-column label="操作" width="240"><template #default="s"><el-button link type="primary" @click.stop="selectTool(s.row)">详情</el-button><el-button link type="primary" @click.stop="openEditDialog(s.row)">编辑</el-button><el-button link type="primary" @click.stop="toggleTool(s.row)">{{ s.row.status==='启用'?'禁用':'启用' }}</el-button><el-button link type="primary" @click.stop="testDryRun(s.row)">安全测试</el-button><el-button link type="danger" @click.stop="removeTool(s.row)">删除</el-button></template></el-table-column>
           </el-table>
           <div class="toolbar right mt10">
             <span class="muted small">共 {{ filteredTools.length }} 条</span>
@@ -80,12 +80,22 @@
           </div>
         </el-card>
 
-        <el-card class="mt16" v-if="selectedTool">
+        <el-card id="tool-detail-card" class="mt16" v-if="selectedTool">
           <template #header>
             <span>工具详情预览（{{ selectedTool.name }}）</span>
           </template>
           <div class="tabs-line">
             <div v-for="dt in detailTabs" :key="dt.key" :class="['tab-link', activeDetailTab===dt.key?'active':'']" @click="activeDetailTab=dt.key">{{ dt.label }}</div>
+          </div>
+          <div class="actual-command-panel">
+            <div class="actual-command-header">
+              <span>当前实际执行命令 / 实现</span>
+              <span :class="['command-source-tag', `source-${String(selectedTool.command_source || 'unconfigured').toLowerCase()}`]">
+                {{ commandSourceLabel(selectedTool.command_source) }}
+              </span>
+            </div>
+            <pre>{{ selectedTool.actual_command }}</pre>
+            <div class="actual-command-note">{{ selectedTool.command_note }}</div>
           </div>
           <template v-if="activeDetailTab==='info'">
             <div class="grid-3">
@@ -98,15 +108,15 @@
               </div>
               <div>
                 <div class="detail-line"><span class="muted">执行账户</span><b>{{ selectedTool.account }}</b></div>
-                <div class="detail-line"><span class="muted">超时时间</span><b>{{ selectedTool.timeout || '10s' }}</b></div>
-                <div class="detail-line"><span class="muted">最大输出大小</span><b>32KB</b></div>
-                <div class="detail-line"><span class="muted">命令模板</span><b>{{ selectedTool.template || '-' }}</b></div>
-                <div class="detail-line"><span class="muted">并行调用</span><b>允许</b></div>
+                <div class="detail-line"><span class="muted">超时时间</span><b>{{ selectedTool.timeout || '-' }}</b></div>
+                <div class="detail-line"><span class="muted">最大输出大小</span><b>{{ selectedTool.max_output || '-' }}</b></div>
+                <div class="detail-line"><span class="muted">执行来源</span><b>{{ commandSourceLabel(selectedTool.command_source) }}</b></div>
+                <div class="detail-line"><span class="muted">并行调用</span><b>{{ selectedTool.parallel || '-' }}</b></div>
               </div>
               <div>
                 <div class="detail-line"><span class="muted">约束条件</span><b>{{ selectedTool.constraints || '-' }}</b></div>
-                <div class="detail-line"><span class="muted">敏感信息脱敏</span><b class="success">启用</b></div>
-                <div class="detail-line"><span class="muted">审计级别</span><b>完整审计</b></div>
+                <div class="detail-line"><span class="muted">敏感信息脱敏</span><b>{{ selectedTool.masking || '-' }}</b></div>
+                <div class="detail-line"><span class="muted">审计级别</span><b>{{ selectedTool.audit_level || '-' }}</b></div>
                 <div class="detail-line"><span class="muted">审批要求</span><b>{{ selectedTool.approval || '-' }}</b></div>
               </div>
             </div>
@@ -116,11 +126,11 @@
               <div class="grid-2">
                 <div>
                   <div class="muted" style="margin-bottom:8px;font-weight:500">输入 Schema</div>
-                  <pre style="background:#1a2332;color:#e6e6e6;padding:10px;border-radius:6px;font-size:11px;margin:0;overflow-x:auto">{ "args": "object" }</pre>
+                  <pre style="background:#1a2332;color:#e6e6e6;padding:10px;border-radius:6px;font-size:11px;margin:0;overflow-x:auto">{{ schemaText(selectedTool.input_schema) }}</pre>
                 </div>
                 <div>
                   <div class="muted" style="margin-bottom:8px;font-weight:500">输出 Schema</div>
-                  <pre style="background:#1a2332;color:#e6e6e6;padding:10px;border-radius:6px;font-size:11px;margin:0;overflow-x:auto">{ "stdout": "string", "stderr": "string", "exitCode": "number" }</pre>
+                  <pre style="background:#1a2332;color:#e6e6e6;padding:10px;border-radius:6px;font-size:11px;margin:0;overflow-x:auto">{{ schemaText(selectedTool.output_schema) }}</pre>
                 </div>
               </div>
             </div>
@@ -128,14 +138,14 @@
           <template v-else-if="activeDetailTab==='exec'">
             <div class="grid-2">
               <div>
-                <div class="detail-line"><span class="muted">超时时间</span><b>{{ selectedTool.timeout || '10s' }}</b></div>
-                <div class="detail-line"><span class="muted">最大输出</span><b>32KB</b></div>
-                <div class="detail-line"><span class="muted">并行调用</span><b>允许</b></div>
+                <div class="detail-line"><span class="muted">超时时间</span><b>{{ selectedTool.timeout || '-' }}</b></div>
+                <div class="detail-line"><span class="muted">最大输出</span><b>{{ selectedTool.max_output || '-' }}</b></div>
+                <div class="detail-line"><span class="muted">并行调用</span><b>{{ selectedTool.parallel || '-' }}</b></div>
               </div>
               <div>
-                <div class="detail-line"><span class="muted">命令模板</span><b>{{ selectedTool.template || '-' }}</b></div>
-                <div class="detail-line"><span class="muted">执行模式</span><b>READ_ONLY</b></div>
-                <div class="detail-line"><span class="muted">敏感信息脱敏</span><b class="success">启用</b></div>
+                <div class="detail-line"><span class="muted">实际执行</span><b>{{ selectedTool.actual_command }}</b></div>
+                <div class="detail-line"><span class="muted">执行模式</span><b>{{ selectedTool.mode || '-' }}</b></div>
+                <div class="detail-line"><span class="muted">敏感信息脱敏</span><b>{{ selectedTool.masking || '-' }}</b></div>
               </div>
             </div>
           </template>
@@ -146,7 +156,7 @@
                 <div class="detail-line"><span class="muted">审批要求</span><b>{{ selectedTool.approval || '-' }}</b></div>
               </div>
               <div>
-                <div class="detail-line"><span class="muted">审计级别</span><b>完整审计</b></div>
+                <div class="detail-line"><span class="muted">审计级别</span><b>{{ selectedTool.audit_level || '-' }}</b></div>
                 <div class="detail-line"><span class="muted">约束条件</span><b>{{ selectedTool.constraints || selectedTool.risk==='高'?'禁止越权、需二次确认':selectedTool.risk==='中'?'限制敏感路径':'无特殊约束' }}</b></div>
               </div>
             </div>
@@ -158,25 +168,43 @@
             </div>
           </template>
           <template v-else-if="activeDetailTab==='version'">
-            <el-table :data="[{version:'1.0',time:selectedTool.updated||'-',author:'admin',change:'初始版本'}]" size="small">
-              <el-table-column prop="version" label="版本" width="80"/>
-              <el-table-column prop="time" label="更新时间" width="160"/>
-              <el-table-column prop="author" label="作者" width="100"/>
-              <el-table-column prop="change" label="变更说明"/>
-            </el-table>
+            <div style="text-align:center;color:#8b9ab4;padding:32px 0">暂无版本历史</div>
           </template>
+        </el-card>
+
+        <el-card class="mt16">
+          <template #header>
+            <div class="card-header">
+              <span>路径白名单（动态）<span class="muted small">文件访问类工具只读/写入路径白名单，添加后即时生效并持久化，无需重启服务</span></span>
+              <div class="toolbar">
+                <el-input v-model="wlPath" placeholder="路径前缀，如 /usr/local/maven3.8/conf" style="width:300px" size="small" clearable @keyup.enter="addWhitelist"/>
+                <el-checkbox v-model="wlWrite" style="margin-right:8px">允许写</el-checkbox>
+                <el-button type="primary" size="small" @click="addWhitelist" :disabled="!wlPath.trim()"><el-icon><Plus /></el-icon>添加</el-button>
+                <el-button size="small" @click="loadWhitelist" :loading="wlLoading"><el-icon><Refresh /></el-icon>刷新</el-button>
+              </div>
+            </div>
+          </template>
+          <el-table :data="wlDynamic" size="small" max-height="240" v-loading="wlLoading">
+            <el-table-column prop="path" label="路径前缀" min-width="280"/>
+            <el-table-column label="只读" width="80"><template #default="s"><el-tag v-if="s.row.read" type="success" size="small">允许</el-tag><el-tag v-else type="info" size="small">否</el-tag></template></el-table-column>
+            <el-table-column label="可写" width="80"><template #default="s"><el-tag v-if="s.row.write" type="warning" size="small">允许</el-tag><el-tag v-else type="info" size="small">否</el-tag></template></el-table-column>
+            <el-table-column label="操作" width="90"><template #default="s"><el-button link type="danger" size="small" @click="removeWhitelist(s.row.path)">删除</el-button></template></el-table-column>
+          </el-table>
+          <div class="mt10 muted small" v-if="wlBuiltin.length">
+            <div style="margin-bottom:4px;font-weight:500">内置白名单（代码内置，不可删除）：</div>
+            <div>只读根：{{ wlBuiltin.join('、') }}</div>
+          </div>
+          <div class="mt10 muted small" v-if="wlError" style="color:#f45050">{{ wlError }}</div>
         </el-card>
       </main>
 
       <aside class="side-list">
-        <el-card>
+        <el-card v-loading="loading">
           <template #header>
-            <span>工具风险等级分布</span>
+            <span style="display:inline-flex;align-items:center;gap:6px"><el-icon style="color:#1677ff"><Warning /></el-icon>工具风险等级分布</span>
           </template>
           <div style="display:flex;align-items:center;gap:22px">
-            <div class="donut" :style="{background:toolRiskGradient}">
-              <div><div class="big">{{ toolRows.length }}</div><div class="small muted">总数</div></div>
-            </div>
+            <DonutChart :data="toolRiskData" :centerText="String(toolRows.length)" centerSub="总数" style="width:108px;height:108px;flex-shrink:0"/>
             <div class="legend">
               <div class="legend-row"><span class="dot red"></span><span>高危</span><b>{{ toolStats.highRisk }} ({{ toolStats.highPct }}%)</b></div>
               <div class="legend-row"><span class="dot orange"></span><span>中危</span><b>{{ toolStats.midRisk }} ({{ toolStats.midPct }}%)</b></div>
@@ -185,38 +213,102 @@
           </div>
         </el-card>
 
-        <el-card>
+        <el-card v-loading="loading">
           <template #header>
-            <span>工具分类分布</span>
+            <span style="display:inline-flex;align-items:center;gap:6px"><el-icon style="color:#1677ff"><Grid /></el-icon>工具分类分布</span>
           </template>
           <div ref="catChartRef" style="width:100%;height:240px"></div>
         </el-card>
 
-        <el-card>
+        <el-card v-loading="kpiLoading">
           <template #header>
-            <span>工具调用趋势（近7天）</span>
+            <span style="display:inline-flex;align-items:center;gap:6px"><el-icon style="color:#1677ff"><TrendCharts /></el-icon>工具调用趋势（近7天）</span>
           </template>
           <div ref="trendChartRef" style="width:100%;height:200px"></div>
         </el-card>
       </aside>
     </div>
 
-    <el-dialog v-model="showRegisterDialog" title="注册新工具" width="560px">
+    <el-dialog v-model="showRegisterDialog" title="注册新工具" width="640px">
       <el-form :model="newTool" label-width="100px">
-        <el-form-item label="工具名称"><el-input v-model="newTool.name"/></el-form-item>
+        <el-form-item label="工具类型">
+          <el-radio-group v-model="registerMode">
+            <el-radio value="normal">普通工具</el-radio>
+            <el-radio value="composite">组合工具（勾选子工具自动生成）</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="工具名称"><el-input v-model="newTool.name" :placeholder="registerMode==='composite'?'如 os.composite.system_health':'如 os.log.check'"/></el-form-item>
         <el-form-item label="标题"><el-input v-model="newTool.title"/></el-form-item>
-        <el-form-item label="分类"><el-select v-model="newTool.category" style="width:100%"><el-option v-for="c in categories" :key="c" :label="c" :value="c"/></el-select></el-form-item>
-        <el-form-item label="风险等级"><el-select v-model="newTool.risk" style="width:100%"><el-option label="低" value="低"/><el-option label="中" value="中"/><el-option label="高" value="高"/></el-select></el-form-item>
-        <el-form-item label="执行账户"><el-input v-model="newTool.account"/></el-form-item>
-        <el-form-item label="审批策略"><el-select v-model="newTool.approval" style="width:100%"><el-option label="无需审批" value="无需审批"/><el-option label="需审批" value="需审批"/></el-select></el-form-item>
+
+        <template v-if="registerMode==='composite'">
+          <el-form-item label="组合子工具">
+            <el-select v-model="selectedCompositeTools" multiple filterable style="width:100%" placeholder="从内置工具中勾选要组合的多个运维动作" @change="buildCompositeTemplate">
+              <el-option v-for="t in allTools" :key="t.name" :label="t.name + ' - ' + (t.title || '')" :value="t.name"/>
+            </el-select>
+          </el-form-item>
+          <el-form-item label="执行账户">
+            <el-select v-model="newTool.account" style="width:100%">
+              <el-option label="agent_ro（只读，无需审批）" value="agent_ro"/>
+              <el-option label="agent_ops（运维，变更操作需审批）" value="agent_ops"/>
+            </el-select>
+          </el-form-item>
+          <el-form-item label="审批策略">
+            <el-select v-model="newTool.approval" style="width:100%">
+              <el-option label="无需审批" value="无需审批"/>
+              <el-option label="需审批" value="需审批"/>
+            </el-select>
+          </el-form-item>
+          <el-form-item label="自动生成模板">
+            <pre style="background:#1a2332;color:#e6e6e6;padding:8px;border-radius:6px;font-size:11px;margin:0;max-height:130px;overflow:auto">{{ compositePreview || '勾选上方工具后自动生成，无需手写' }}</pre>
+          </el-form-item>
+        </template>
+
+        <template v-else>
+          <el-form-item label="分类"><el-select v-model="newTool.category" style="width:100%"><el-option v-for="c in categories" :key="c" :label="c" :value="c"/></el-select></el-form-item>
+          <el-form-item label="风险等级"><el-select v-model="newTool.risk" style="width:100%"><el-option label="低" value="低"/><el-option label="中" value="中"/><el-option label="高" value="高"/></el-select></el-form-item>
+          <el-form-item label="执行账户">
+            <el-select v-model="newTool.account" style="width:100%">
+              <el-option label="agent_ro（只读）" value="agent_ro"/>
+              <el-option label="agent_ops（运维）" value="agent_ops"/>
+              <el-option label="ops_ro（其他只读）" value="ops_ro"/>
+            </el-select>
+          </el-form-item>
+          <el-form-item label="审批策略"><el-select v-model="newTool.approval" style="width:100%"><el-option label="无需审批" value="无需审批"/><el-option label="需审批" value="需审批"/></el-select></el-form-item>
+          <el-form-item label="命令模板">
+            <div style="display:flex;gap:8px;width:100%">
+              <el-input v-model="newTool.template" style="flex:1" placeholder="如: df -h {path} 或 ps aux | grep {name}"/>
+              <el-button type="primary" :loading="genCmdLoading" @click="generateCommand" :disabled="!newTool.name"><el-icon v-if="!genCmdLoading"><MagicStick /></el-icon>AI生成</el-button>
+            </div>
+          </el-form-item>
+        </template>
+      </el-form>
+      <template #footer><el-button @click="showRegisterDialog=false">取消</el-button><el-button type="primary" @click="registerTool" :disabled="registerMode==='composite' && selectedCompositeTools.length===0">注册</el-button></template>
+    </el-dialog>
+
+    <!-- 编辑工具对话框 -->
+    <el-dialog v-model="showEditDialog" title="编辑工具" width="640px">
+      <el-form :model="editForm" label-width="100px">
+        <el-form-item label="工具名称"><el-input :model-value="editForm.name" disabled/></el-form-item>
+        <el-form-item label="标题"><el-input v-model="editForm.title"/></el-form-item>
+        <div class="grid-2" style="padding:0">
+          <el-form-item label="分类"><el-select v-model="editForm.category" style="width:100%"><el-option v-for="c in categories" :key="c" :label="c" :value="c"/></el-select></el-form-item>
+          <el-form-item label="风险等级"><el-select v-model="editForm.risk" style="width:100%"><el-option label="低" value="低"/><el-option label="中" value="中"/><el-option label="高" value="高"/></el-select></el-form-item>
+          <el-form-item label="执行账户"><el-input v-model="editForm.account"/></el-form-item>
+          <el-form-item label="审批策略"><el-select v-model="editForm.approval" style="width:100%"><el-option label="无需审批" value="无需审批"/><el-option label="需审批" value="需审批"/></el-select></el-form-item>
+          <el-form-item label="执行模式"><el-input v-model="editForm.mode" placeholder="READ_ONLY / CHANGE_SAFE / CHANGE_RISKY"/></el-form-item>
+          <el-form-item label="超时时间"><el-input v-model="editForm.timeout" placeholder="如 10s / 30s / 1m"/></el-form-item>
+        </div>
         <el-form-item label="命令模板">
-          <div style="display:flex;gap:8px;width:100%">
-            <el-input v-model="newTool.template" style="flex:1" placeholder="如: df -h {path} 或 ps aux | grep {name}"/>
-            <el-button type="primary" :loading="genCmdLoading" @click="generateCommand" :disabled="!newTool.name">AI生成</el-button>
-          </div>
+          <el-input v-model="editForm.template" type="textarea" :rows="3" placeholder="如: cat {path} 或 df -h {path}；修改后需在智能体重新发起时生效"/>
+        </el-form-item>
+        <el-form-item label="输入 Schema">
+          <el-input v-model="editForm.input_schema" type="textarea" :rows="3" placeholder='JSON，如 {"type":"object","properties":{}}'/>
+        </el-form-item>
+        <el-form-item label="输出 Schema">
+          <el-input v-model="editForm.output_schema" type="textarea" :rows="3" placeholder='JSON，如 {"type":"object","properties":{}}'/>
         </el-form-item>
       </el-form>
-      <template #footer><el-button @click="showRegisterDialog=false">取消</el-button><el-button type="primary" @click="registerTool">注册</el-button></template>
+      <template #footer><el-button @click="showEditDialog=false">取消</el-button><el-button type="primary" :loading="editSaving" @click="saveTool">保存</el-button></template>
     </el-dialog>
 
     <!-- 测试结果对话框 -->
@@ -240,11 +332,13 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, nextTick, onUnmounted, watch } from 'vue';
 import { api } from '../api';
-import { ElMessage } from 'element-plus';
-import { Plus, Refresh, Tools, CircleCheck, Warning, Histogram, CloseBold, Filter } from '@element-plus/icons-vue';
+import { ElMessage, ElMessageBox } from 'element-plus';
+import { Plus, Refresh, Tools, CircleCheck, CircleClose, Warning, Histogram, CloseBold, Filter, Upload, MagicStick, Grid, TrendCharts } from '@element-plus/icons-vue';
+import DonutChart from '../components/DonutChart.vue';
 import * as echarts from 'echarts';
 
 const loading = ref(false);
+const kpiLoading = ref(false);
 const catFilter = ref('');
 const tRiskFilter = ref('');
 const tStatusFilter = ref('');
@@ -261,7 +355,7 @@ let trendChart: echarts.ECharts | null = null;
 let catChart: echarts.ECharts | null = null;
 
 const toolRows = ref<any[]>([]);
-const toolKpiStats = ref({ total: 0, enabled: 0, enabledRate: 0, highRisk: 0, needApproval: 0, todayCalls: 0, callTrend: '+0', todayBlocks: 0, blockTrend: '+0', totalTrend: '+0' });
+const toolKpiStats = ref({ total: 0, enabled: 0, enabledRate: 0, highRisk: 0, needApproval: 0, todayCalls: 0, callTrend: '', todayBlocks: 0, blockTrend: '', totalTrend: '' });
 const categories = computed(() => [...new Set(toolRows.value.map(t => catNameMap[t.category] || t.category || '其他'))].sort());
 
 const catNameMap: Record<string, string> = {
@@ -285,6 +379,13 @@ const catStats = computed(() => {
 const detailTabs = [{key:'info',label:'基本信息'},{key:'schema',label:'输入输出 Schema'},{key:'exec',label:'执行配置'},{key:'constraint',label:'安全约束'},{key:'sample',label:'调用示例'},{key:'version',label:'版本历史'}];
 
 const newTool = ref({ name:'', title:'', category:'系统观测', risk:'低', account:'ops_ro', approval:'无需审批', template:'' });
+const registerMode = ref<'normal'|'composite'>('normal');
+const allTools = ref<any[]>([]);
+const selectedCompositeTools = ref<string[]>([]);
+const compositePreview = ref('');
+const showEditDialog = ref(false);
+const editSaving = ref(false);
+const editForm = ref<any>({ id: 0, name:'', title:'', category:'系统观测', risk:'低', account:'ops_ro', approval:'无需审批', mode:'READ_ONLY', timeout:'10s', template:'', input_schema:'{}', output_schema:'{}' });
 const genCmdLoading = ref(false);
 const showTestDialog = ref(false);
 const testResult = ref<any>(null);
@@ -317,13 +418,40 @@ const toolStats = computed(() => {
     highPct: Math.round(high/t*1000)/10, midPct: Math.round(mid/t*1000)/10, lowPct: Math.round(low/t*1000)/10 };
 });
 
-const toolRiskGradient = computed(() => {
-  const { highPct, midPct } = toolStats.value;
-  return `conic-gradient(var(--red) 0 ${highPct}%,var(--orange) ${highPct}% ${highPct+midPct}%,var(--green) ${highPct+midPct}% 100%)`;
-});
+const toolRiskData = computed(() => [
+  { name: '高危', value: toolStats.value.highRisk, color: '#f45050' },
+  { name: '中危', value: toolStats.value.midRisk, color: '#f59e0b' },
+  { name: '低危', value: toolStats.value.lowRisk, color: '#20b26b' }
+]);
 
-function selectTool(t: any) { selectedTool.value = t; activeDetailTab.value = 'info'; }
+function selectTool(t: any) {
+  selectedTool.value = t; activeDetailTab.value = 'info';
+  // 滚动到详情卡片（卡片在列表下方，不滚动会看起来"点击没反应"）
+  setTimeout(() => {
+    document.getElementById('tool-detail-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, 50);
+}
+async function removeTool(t: any) {
+  try {
+    await ElMessageBox.confirm(`确认删除工具「${t.name}」？删除后不可恢复。`, '删除工具', {
+      type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消',
+    });
+  } catch { return; } // 用户取消
+  try {
+    const r: any = await api.toolDelete(t.id);
+    if (r?.data) {
+      ElMessage.success(`工具「${r.data.name || t.name}」已删除`);
+      await refreshTools();
+      if (selectedTool.value?.id === t.id) selectedTool.value = null;
+    } else {
+      ElMessage.error(r?.message || '删除失败');
+    }
+  } catch (e: any) {
+    ElMessage.error(e?.message || '删除失败');
+  }
+}
 async function toggleTool(t: any) {
+  const prevStatus = t.status;
   try {
     const r: any = await api.toolToggle(t.id);
     if (r?.data) {
@@ -331,8 +459,8 @@ async function toggleTool(t: any) {
       ElMessage.success(`工具已${r.data.status}`);
     }
   } catch {
-    t.status = t.status === '启用' ? '禁用' : '启用';
-    ElMessage.success(`工具已${t.status}`);
+    t.status = prevStatus; // 失败保持原状态
+    ElMessage.error('操作失败');
   }
 }
 async function testDryRun(t: any) {
@@ -392,6 +520,33 @@ async function generateCommand() {
   finally { genCmdLoading.value = false; }
 }
 
+/** 打开注册弹窗：重置表单 + 加载内置工具列表（组合模式勾选用） */
+async function openRegisterDialog() {
+  showRegisterDialog.value = true;
+  registerMode.value = 'normal';
+  selectedCompositeTools.value = [];
+  compositePreview.value = '';
+  newTool.value = { name:'', title:'', category:'系统观测', risk:'低', account:'ops_ro', approval:'无需审批', template:'' };
+  if (allTools.value.length === 0) {
+    try {
+      const r: any = await api.tools();
+      const data = r?.data || r || [];
+      allTools.value = Array.isArray(data) ? data : [];
+    } catch { /* 工具列表加载失败不阻塞注册 */ }
+  }
+}
+
+/** 勾选子工具后自动生成组合模板 JSON（无需手写） */
+function buildCompositeTemplate() {
+  if (selectedCompositeTools.value.length === 0) { compositePreview.value = ''; return; }
+  const steps = selectedCompositeTools.value.map((t) => ({ tool: t, args: {} }));
+  compositePreview.value = JSON.stringify({ composite: steps }, null, 2);
+  newTool.value.template = compositePreview.value;
+  newTool.value.category = 'composite';
+  newTool.value.risk = '低';
+  // 执行账户/审批策略由用户在下拉中选择（只读组合默认 agent_ro，含写操作选 agent_ops+需审批）
+}
+
 async function registerTool() {
   if (!newTool.value.name) { ElMessage.warning('请输入工具名称'); return; }
   try {
@@ -401,10 +556,62 @@ async function registerTool() {
     newTool.value = { name:'', title:'', category:'系统观测', risk:'低', account:'ops_ro', approval:'无需审批', template:'' };
     ElMessage.success('工具已注册');
   } catch {
-    toolRows.value.unshift(normalizeTool({ ...newTool.value, status:'启用', calls:0, updated: new Date().toISOString().slice(0,16).replace('T',' '), timeout:'10s', constraints:'-' }));
-    showRegisterDialog.value = false;
-    newTool.value = { name:'', title:'', category:'系统观测', risk:'低', account:'ops_ro', approval:'无需审批', template:'' };
-    ElMessage.success('工具已注册');
+    ElMessage.error('工具注册失败');
+  }
+}
+
+function schemaRaw(s: any): string {
+  if (s == null || s === '') return '{}';
+  if (typeof s === 'object') return JSON.stringify(s, null, 2);
+  return String(s);
+}
+
+function openEditDialog(t: any) {
+  editForm.value = {
+    id: t.id,
+    name: t.name,
+    title: t.title || '',
+    category: t.category || '系统观测',
+    risk: mapRisk(t.risk),
+    account: t.account || 'ops_ro',
+    approval: t.approval === '需审批' ? '需审批' : (t.approval || '无需审批'),
+    mode: t.mode || 'READ_ONLY',
+    timeout: t.timeout || '10s',
+    template: t.template || '',
+    input_schema: schemaRaw(t.input_schema),
+    output_schema: schemaRaw(t.output_schema),
+  };
+  showEditDialog.value = true;
+}
+
+async function saveTool() {
+  if (!editForm.value.id) return;
+  editSaving.value = true;
+  try {
+    const r: any = await api.toolUpdate(editForm.value.id, {
+      title: editForm.value.title,
+      category: editForm.value.category,
+      risk: editForm.value.risk,
+      account: editForm.value.account,
+      approval: editForm.value.approval,
+      mode: editForm.value.mode,
+      timeout: editForm.value.timeout,
+      template: editForm.value.template,
+      input_schema: editForm.value.input_schema,
+      output_schema: editForm.value.output_schema,
+    });
+    if (r?.data) {
+      ElMessage.success('工具已更新');
+      showEditDialog.value = false;
+      const updated = normalizeTool(r.data);
+      const idx = toolRows.value.findIndex(x => x.id === updated.id);
+      if (idx >= 0) toolRows.value.splice(idx, 1, updated);
+      if (selectedTool.value?.id === updated.id) selectedTool.value = updated;
+    }
+  } catch {
+    ElMessage.error('保存失败，请重试');
+  } finally {
+    editSaving.value = false;
   }
 }
 
@@ -415,6 +622,17 @@ function mapRisk(r: any): string {
   if (s === '中' || s === 'MEDIUM') return '中';
   if (s === '低' || s === 'LOW') return '低';
   return '低';
+}
+
+function commandSourceLabel(source: any): string {
+  const labels: Record<string, string> = {
+    JAVA_NATIVE: 'Java 原生实现',
+    BUILTIN_COMMAND: 'Executor 内置命令',
+    DATABASE_TEMPLATE: '数据库命令模板',
+    COMPOSITE: '组合工具编排',
+    UNCONFIGURED: '未配置',
+  };
+  return labels[String(source || 'UNCONFIGURED')] || String(source || '未配置');
 }
 
 function normalizeTool(t: any) {
@@ -428,6 +646,9 @@ function normalizeTool(t: any) {
     calls: t.calls ?? t.call_count ?? 0,
     account: t.account || t.executor_account || '-',
     template: t.template || '',
+    command_source: t.command_source || (t.template ? 'DATABASE_TEMPLATE' : 'UNCONFIGURED'),
+    actual_command: t.actual_command || (t.template ? `/bin/sh -c "${t.template}"` : '未注册内置实现且未配置命令模板，Executor 将拒绝执行'),
+    command_note: t.command_note || '展示的是当前后端返回的实际执行定义；参数占位符会在每次调用时替换。',
     timeout: t.timeout || '10s',
     mode: t.mode || 'READ_ONLY',
     updated: t.updated || t.updated_at || '-',
@@ -436,9 +657,15 @@ function normalizeTool(t: any) {
 
 function sampleCode(t: any) {
   const name = t?.name || 'tool';
-  return `curl -X POST http://localhost:9090/api/v1/tools/dry-run \\
+  return `curl -X POST http://localhost:19090/api/v1/tools/dry-run \\
   -H "Content-Type: application/json" \\
   -d '{"toolName":"${name}","args":{}}'`;
+}
+
+function schemaText(s: any): string {
+  if (s == null || s === '') return '-';
+  if (typeof s === 'object') return JSON.stringify(s, null, 2);
+  try { return JSON.stringify(JSON.parse(String(s)), null, 2); } catch { return String(s); }
 }
 
 async function refreshTools() {
@@ -446,11 +673,12 @@ async function refreshTools() {
   try {
     const r: any = await api.tools();
     if (r?.data) toolRows.value = r.data.map(normalizeTool);
-  } catch {}
+  } catch { ElMessage.error('工具列表加载失败'); }
   loading.value = false;
 }
 
 async function fetchToolStats() {
+  kpiLoading.value = true;
   try {
     const r: any = await api.toolStats();
     if (r?.data) {
@@ -458,6 +686,53 @@ async function fetchToolStats() {
       nextTick(() => updateTrendChart());
     }
   } catch {}
+  finally { kpiLoading.value = false; }
+}
+
+// ===== 路径白名单管理（动态，即时生效并持久化于执行器本地） =====
+const wlPath = ref('');
+const wlWrite = ref(false);
+const wlDynamic = ref<any[]>([]);
+const wlBuiltin = ref<string[]>([]);
+const wlLoading = ref(false);
+const wlError = ref('');
+
+async function loadWhitelist() {
+  wlLoading.value = true;
+  wlError.value = '';
+  try {
+    const r: any = await api.whitelist();
+    if (r?.data?.error) { wlError.value = String(r.data.error); return; }
+    wlDynamic.value = r?.data?.dynamic || [];
+    const b = r?.data?.builtin || {};
+    wlBuiltin.value = [...(b.readRoots || []), ...(b.configPaths || [])];
+  } catch { wlError.value = '白名单加载失败，请确认后端/执行器服务可用（已展示本地缓存数据）'; }
+  finally { wlLoading.value = false; }
+}
+
+async function addWhitelist() {
+  const path = wlPath.value.trim();
+  if (!path) { ElMessage.warning('请输入路径前缀'); return; }
+  try {
+    const r: any = await api.whitelistAdd({ path, write: wlWrite.value });
+    if (r?.data?.error) { ElMessage.error(String(r.data.error)); return; }
+    // 本地立即插入，避免依赖刷新拉取
+    const added = r?.data?.added || path;
+    wlDynamic.value = [...wlDynamic.value.filter(x => x.path !== added), { path: added, read: true, write: wlWrite.value }];
+    ElMessage.success(`已添加 ${added}`);
+    wlPath.value = '';
+    wlWrite.value = false;
+    loadWhitelist();
+  } catch { ElMessage.error('添加失败，请确认后端/执行器服务可用'); }
+}
+
+async function removeWhitelist(path: string) {
+  try {
+    const r: any = await api.whitelistRemove(path);
+    if (r?.data?.error) { ElMessage.error(String(r.data.error)); return; }
+    ElMessage.success(`已删除 ${path}`);
+    loadWhitelist();
+  } catch { ElMessage.error('删除失败，请确认执行器服务可用'); }
 }
 
 function initTrendChart() {
@@ -472,7 +747,16 @@ function updateTrendChart() {
   const callData = stats.callTrendData || [];
   const blockData = stats.blockTrendData || [];
 
-  const days = ['周一','周二','周三','周四','周五','周六','周日'];
+  // 最近 7 天实际日期（本地时区，M/D 格式展示），与后端 CURDATE() 取数对齐
+  const days: string[] = [];
+  const dayKeys: string[] = [];
+  const today = new Date();
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(today);
+    d.setDate(d.getDate() - i);
+    dayKeys.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+    days.push(`${d.getMonth() + 1}/${d.getDate()}`);
+  }
   // 如果无真实数据，显示空状态
   if (callData.length === 0 && blockData.length === 0) {
     trendChart.setOption({
@@ -484,13 +768,9 @@ function updateTrendChart() {
 
   const calls = days.map(() => 0);
   const blocks = days.map(() => 0);
-  const today = new Date();
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date(today);
-    d.setDate(d.getDate() - (6 - i));
-    const ds = d.toISOString().slice(0, 10); // yyyy-MM-dd
-    const call = callData.find((r: any) => r.d === ds);
-    const block = blockData.find((r: any) => r.d === ds);
+  for (let i = 0; i < 7; i++) {
+    const call = callData.find((r: any) => r.d === dayKeys[i]);
+    const block = blockData.find((r: any) => r.d === dayKeys[i]);
     calls[i] = call ? Number(call.calls) : 0;
     blocks[i] = block ? Number(block.blocks) : 0;
   }
@@ -500,7 +780,7 @@ function updateTrendChart() {
     legend: { data: ['调用', '拦截'], textStyle: { color: '#8b9ab4', fontSize: 11 }, bottom: 0, itemWidth: 10, itemHeight: 10 },
     grid: { left: '3%', right: '4%', bottom: '15%', top: '10%', containLabel: true },
     xAxis: { type: 'category', data: days, axisLabel: { color: '#8b9ab4', fontSize: 10 } },
-    yAxis: { type: 'value', min: 0, interval: 1, splitLine: { lineStyle: { color: '#f0f0f0' } }, axisLabel: { color: '#8b9ab4', fontSize: 10 } },
+    yAxis: { type: 'value', min: 0, splitLine: { lineStyle: { color: '#f0f0f0' } }, axisLabel: { color: '#8b9ab4', fontSize: 10 } },
     series: [
       { name: '调用', type: 'line', smooth: true, data: calls, lineStyle: { color:'#1677ff', width:2 }, itemStyle: { color:'#1677ff' } },
       { name: '拦截', type: 'line', smooth: true, data: blocks, lineStyle: { color:'#f45050', width:2 }, itemStyle: { color:'#f45050' } }
@@ -511,7 +791,7 @@ function initCatChart() {
   if (!catChartRef.value) return;
   catChart = echarts.init(catChartRef.value);
   const data = catStats.value.map(c => ({ name: c.name, value: c.count }));
-  const colors = ['#1677ff','#52c41a','#fa8c16','#722ed1','#13c2c2','#f5222d','#faad14','#2f54eb'];
+  const colors = ['#1677ff','#20b26b','#f59e0b','#39c6e8','#0e9cc7','#f45050','#e8a33d','#2f86ff'];
   const total = data.reduce((s, d) => s + d.value, 0);
   catChart.setOption({
     title: {
@@ -563,6 +843,7 @@ function handleResize() {
 onMounted(() => {
   refreshTools();
   fetchToolStats();
+  loadWhitelist();
   nextTick(() => {
     initTrendChart();
     initCatChart();
@@ -612,7 +893,7 @@ onUnmounted(() => {
   font-size: 14px;
   color: #8b9ab4;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: color 0.2s, background-color 0.2s;
 
   &:hover {
     color: #1677ff;
@@ -621,7 +902,7 @@ onUnmounted(() => {
 
   &.active {
     background: rgba(22, 119, 255, 0.2);
-    color: #40a9ff;
+    color: #35a7ff;
     font-weight: 600;
   }
 }
@@ -675,10 +956,10 @@ onUnmounted(() => {
 
 .kpi-icon-inline {
   font-size: 13px;
-  color: #52c41a;
+  color: #20b26b;
   flex-shrink: 0;
 
-  &.kpi-red-icon { color: #ff4d4f; }
+  &.kpi-red-icon { color: #f45050; }
 }
 
 .kpi-title {
@@ -695,7 +976,7 @@ onUnmounted(() => {
   color: #1d2129;
   line-height: 1.2;
 
-  &.kpi-red { color: #ff4d4f; }
+  &.kpi-red { color: #f45050; }
 }
 
 .kpi-sub {
@@ -736,11 +1017,11 @@ onUnmounted(() => {
   font-weight: 500;
 }
 
-.tag-blue { background: #e6f4ff; color: #1677ff; }
-.tag-green { background: #f6ffed; color: #52c41a; }
-.tag-gray { background: #f5f5f5; color: #8c8c8c; }
-.tag-orange { background: #fff7e6; color: #fa8c16; }
-.tag-red { background: #fff2f0; color: #ff4d4f; }
+.tag-blue { background: #eaf2ff; color: #1677ff; }
+.tag-green { background: #e7f8ef; color: #20b26b; }
+.tag-gray { background: #eef2f7; color: #627d92; }
+.tag-orange { background: #fff6e6; color: #d98400; }
+.tag-red { background: #ffecec; color: #f45050; }
 
 .grid-3 {
   display: grid;
@@ -762,6 +1043,60 @@ onUnmounted(() => {
   padding: 8px 0;
   font-size: 13px;
 }
+
+.actual-command-panel {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid #cfe0ff;
+  border-radius: 8px;
+  background: #f6f9ff;
+}
+
+.actual-command-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  color: #1d2129;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.actual-command-panel pre {
+  margin: 0;
+  padding: 12px;
+  overflow-x: auto;
+  border-radius: 6px;
+  background: #172033;
+  color: #e8f1ff;
+  font-family: Consolas, Monaco, 'Courier New', monospace;
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.actual-command-note {
+  margin-top: 9px;
+  color: #6b7d99;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.command-source-tag {
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: #e7f0ff;
+  color: #1677ff;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.source-java_native { background: #e7f8ef; color: #159957; }
+.source-builtin_command { background: #fff2df; color: #c56a00; }
+.source-database_template { background: #f0eaff; color: #7048c8; }
+.source-composite { background: #e7f6fb; color: #1685a6; }
+.source-unconfigured { background: #ffecec; color: #d83b3b; }
 
 .muted {
   color: #8b9ab4;
@@ -846,7 +1181,7 @@ onUnmounted(() => {
   span {
     display: block;
     height: 100%;
-    background: linear-gradient(90deg, #1677ff, #40a9ff);
+    background: linear-gradient(90deg, #1677ff, #35a7ff);
     border-radius: 3px;
   }
 }

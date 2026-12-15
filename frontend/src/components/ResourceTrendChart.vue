@@ -37,10 +37,10 @@ function initChart() {
     tooltip: {
       trigger: 'axis',
       backgroundColor: 'rgba(255, 255, 255, 0.95)',
-      borderColor: '#e5e7eb',
+      borderColor: '#e7edf6',
       borderWidth: 1,
       textStyle: {
-        color: '#374151'
+        color: '#294861'
       },
       formatter: (params: any) => {
         let result = `<div style="font-weight: 600; margin-bottom: 8px;">${params[0].axisValue}</div>`;
@@ -65,11 +65,11 @@ function initChart() {
       data: getTimeLabels(),
       axisLine: {
         lineStyle: {
-          color: '#e5e7eb'
+          color: '#e7edf6'
         }
       },
       axisLabel: {
-        color: '#9ca3af',
+        color: '#8398aa',
         fontSize: 11
       },
       axisTick: {
@@ -87,13 +87,13 @@ function initChart() {
         show: false
       },
       axisLabel: {
-        color: '#9ca3af',
+        color: '#8398aa',
         fontSize: 11,
         formatter: '{value}%'
       },
       splitLine: {
         lineStyle: {
-          color: '#f3f4f6',
+          color: '#eef3fa',
           type: 'dashed'
         }
       }
@@ -107,17 +107,17 @@ function initChart() {
         symbolSize: 6,
         lineStyle: {
           width: 3,
-          color: '#3b82f6'
+          color: '#1677ff'
         },
         itemStyle: {
-          color: '#3b82f6',
+          color: '#1677ff',
           borderWidth: 2,
           borderColor: '#fff'
         },
         areaStyle: {
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: 'rgba(59, 130, 246, 0.3)' },
-            { offset: 1, color: 'rgba(59, 130, 246, 0.05)' }
+            { offset: 0, color: 'rgba(22, 119, 255, 0.3)' },
+            { offset: 1, color: 'rgba(22, 119, 255, 0.05)' }
           ])
         },
         data: props.data.cpu
@@ -130,17 +130,17 @@ function initChart() {
         symbolSize: 6,
         lineStyle: {
           width: 3,
-          color: '#10b981'
+          color: '#20b26b'
         },
         itemStyle: {
-          color: '#10b981',
+          color: '#20b26b',
           borderWidth: 2,
           borderColor: '#fff'
         },
         areaStyle: {
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: 'rgba(16, 185, 129, 0.3)' },
-            { offset: 1, color: 'rgba(16, 185, 129, 0.05)' }
+            { offset: 0, color: 'rgba(32, 178, 107, 0.3)' },
+            { offset: 1, color: 'rgba(32, 178, 107, 0.05)' }
           ])
         },
         data: props.data.mem
@@ -162,8 +162,8 @@ function initChart() {
         },
         areaStyle: {
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: 'rgba(245, 158, 11, 0.3)' },
-            { offset: 1, color: 'rgba(245, 158, 11, 0.05)' }
+            { offset: 0, color: 'rgba(250, 140, 22, 0.3)' },
+            { offset: 1, color: 'rgba(250, 140, 22, 0.05)' }
           ])
         },
         data: props.data.disk
@@ -181,6 +181,7 @@ function handleResize() {
 watch(() => [props.data, props.range], () => {
   if (chartInstance) {
     chartInstance.dispose();
+    chartInstance = null;
   }
   initChart();
 }, { deep: true });
@@ -193,6 +194,7 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('resize', handleResize);
   chartInstance?.dispose();
+  chartInstance = null;
 });
 </script>
 

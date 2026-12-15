@@ -54,4 +54,27 @@ public class SecurityUtil {
         Object principal = authentication.getPrincipal();
         return principal instanceof UserPrincipal;
     }
+
+    /**
+     * 检查当前用户是否拥有指定权限码
+     * @param perm 权限码，如 tool:exec:change
+     */
+    public static boolean hasPerm(String perm) {
+        return user().getAuthorities().stream()
+            .anyMatch(a -> perm.equals(a.getAuthority()));
+    }
+
+    /**
+     * 检查当前用户是否可调用变更类工具（删除/修改/重启/安装）
+     */
+    public static boolean canExecChange() {
+        return hasPerm("tool:exec:change");
+    }
+
+    /**
+     * 检查当前用户是否可调用只读工具
+     */
+    public static boolean canExecRead() {
+        return hasPerm("tool:exec:read");
+    }
 }

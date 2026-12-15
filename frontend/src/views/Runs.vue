@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿<template>
+﻿﻿<template>
   <div class="runs-container">
     <!-- 顶部标签和工具栏 -->
     <div class="runs-header">
@@ -16,12 +16,12 @@
           <el-option label="失败" value="失败"/>
         </el-select>
         <el-input v-model="taskSearch" placeholder="搜索任务名称 / 会话ID / 节点IP" style="width:280px" clearable/>
-        <el-button type="primary" @click="refreshRuns"><el-icon><Refresh /></el-icon>刷新</el-button>
+        <el-button type="primary" :loading="refreshLoading" @click="refreshRuns"><el-icon><Refresh /></el-icon>刷新</el-button>
       </div>
     </div>
 
     <!-- KPI 卡片 -->
-    <div class="runs-kpi-grid">
+    <div class="runs-kpi-grid" v-loading="loadingList">
       <div class="runs-kpi-card">
         <div class="kpi-info">
           <div class="kpi-label">全部任务</div>
@@ -33,7 +33,7 @@
       <div class="runs-kpi-card">
         <div class="kpi-info">
           <div class="kpi-label">进行中</div>
-          <div class="kpi-value" style="color:#3b82f6">{{ kpi.running }}</div>
+          <div class="kpi-value" style="color:#1677ff">{{ kpi.running }}</div>
           <div class="kpi-delta">运行率 {{ kpi.runningRate }}%</div>
         </div>
         <div class="kpi-icon success"><el-icon><Loading /></el-icon></div>
@@ -49,7 +49,7 @@
       <div class="runs-kpi-card">
         <div class="kpi-info">
           <div class="kpi-label">已完成</div>
-          <div class="kpi-value" style="color:#10b981">{{ kpi.done }}</div>
+          <div class="kpi-value" style="color:#20b26b">{{ kpi.done }}</div>
           <div class="kpi-delta">完成率 {{ kpi.doneRate }}%</div>
         </div>
         <div class="kpi-icon danger"><el-icon><CircleCheck /></el-icon></div>
@@ -73,7 +73,7 @@
                 <el-button link size="small" @click="batchExport" :disabled="selectedTasks.size === 0">批量导出</el-button>
               </div>
             </div>
-            <div class="runs-list">
+            <div class="runs-list" v-loading="loadingList">
               <div v-for="(t,i) in paginatedTasks" :key="t.id" :class="['run-list-item', selectedTask?.id===t.id?'active':'']">
                 <div class="item-check">
                   <el-checkbox :model-value="selectedTasks.has(t.id)" @click.stop @change="toggleTaskSelection(t.id)" />
@@ -101,14 +101,14 @@
                 :page-size="pageSize"
                 :total="filteredTasks.length"
                 layout="prev, pager, next"
-                small
+                size="small"
                 background
               />
             </div>
           </div>
 
           <!-- 任务详情 -->
-          <div class="runs-detail-panel" v-if="selectedTask">
+          <div class="runs-detail-panel" v-if="selectedTask" v-loading="loadingDetail">
             <div class="runs-detail-header">
               <div class="runs-detail-title">
                 <span class="title-text">{{ selectedTask.title }}</span>
@@ -123,7 +123,7 @@
                   </el-button>
                   <template #dropdown>
                     <el-dropdown-menu>
-                      <el-dropdown-item v-if="mainTab==='tasks' && selectedTask.status==='失败'" @click="retryTask">重试任务</el-dropdown-item>
+                      <el-dropdown-item v-if="mainTab==='tasks' && selectedTask.status==='失败'" @click="retryTask"><el-icon><RefreshRight /></el-icon>重试任务</el-dropdown-item>
                       <el-dropdown-item @click="showTimeline">查看时间线</el-dropdown-item>
                     </el-dropdown-menu>
                   </template>
@@ -131,7 +131,7 @@
               </div>
             </div>
             <div class="runs-detail-meta">
-              {{ mainTab==='tasks'?'任务ID' :'会话ID'}}：{{ selectedTask.session }}　　节点：{{ selectedTask.node || '-' }}　　创建时间：{{ selectedTask.time || '-' }}
+              {{ mainTab==='tasks'?'任务ID' :'会话ID'}}：{{ mainTab==='tasks' ? selectedTask.id : selectedTask.session }}　　节点：{{ selectedTask.node || '-' }}　　创建时间：{{ selectedTask.time || '-' }}
             </div>
 
             <!-- 子标签 -->
@@ -159,17 +159,16 @@
                 </div>
                 <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:16px">
                   <div class="info-box">
-                    <div class="box-title">任务信息</div>
+                    <div class="box-title"><el-icon style="color:#1677ff"><InfoFilled /></el-icon>任务信息</div>
                     <div class="detail-row"><span class="detail-label">任务类型</span><span class="detail-value">{{ taskDetailData?.risk?.includes('高')?'变更操作':'诊断分析' }}</span></div>
                     <div class="detail-row"><span class="detail-label">优先级</span><span class="detail-value">{{ taskDetailData?.priority || selectedTask?.priority || '-' }}</span></div>
                     <div class="detail-row"><span class="detail-label">风险等级</span><span class="detail-value" :class="riskClass(taskDetailData?.risk || selectedTask?.risk)">{{ taskDetailData?.risk || selectedTask?.risk || '-' }}</span></div>
                     <div class="detail-row"><span class="detail-label">执行账户</span><span class="detail-value">{{ taskDetailData?.account || selectedTask?.account || '-' }}</span></div>
                   </div>
                   <div class="info-box">
-                    <div class="box-title">执行概要</div>
+                    <div class="box-title"><el-icon style="color:#1677ff"><DataAnalysis /></el-icon>执行概要</div>
                     <div class="detail-row"><span class="detail-label">计划步骤</span><span class="detail-value">{{ taskDetailData?.steps || selectedTask?.steps || 0 }}</span></div>
                     <div class="detail-row"><span class="detail-label">已完成步骤</span><span class="detail-value">{{ taskDetailData?.done || selectedTask?.done || 0 }}</span></div>
-                    <div class="detail-row"><span class="detail-label">预计完成时间</span><span class="detail-value">-</span></div>
                     <div class="detail-row"><span class="detail-label">执行节点</span><span class="detail-value">{{ taskDetailData?.node || selectedTask?.node || '-' }}</span></div>
                   </div>
                 </div>
@@ -218,10 +217,12 @@
                 </div>
                 <div v-for="a in pendingApprovals" :key="a.id" class="info-box">
                   <div class="box-title">审批单 #{{ a.id }}</div>
-                  <div class="detail-row"><span class="detail-label">类型</span><span class="detail-value">{{ a.type }}</span></div>
-                  <div class="detail-row"><span class="detail-label">风险</span><span :class="['status-tag', a.risk==='高'?'tag-red':'tag-orange']">{{ a.risk }}</span></div>
-                  <div class="detail-row"><span class="detail-label">影响</span><span class="detail-value">{{ a.impact }}</span></div>
-                  <div class="detail-row"><span class="detail-label">状态</span><span :class="['status-tag', a.status==='待审批'?'tag-orange':'tag-green']">{{ a.status }}</span></div>
+                  <div class="detail-row"><span class="detail-label">类型</span><span class="detail-value">{{ a.type || a.title || '-' }}</span></div>
+                  <div class="detail-row"><span class="detail-label">风险</span><span :class="['status-tag', riskClass(a.risk)]">{{ a.risk || a.risk_level || '-' }}</span></div>
+                  <div class="detail-row"><span class="detail-label">影响</span><span class="detail-value">{{ a.impact || '-' }}</span></div>
+                  <div class="detail-row"><span class="detail-label">状态</span><span :class="['status-tag', a.status==='待审批'?'tag-orange':'tag-green']">{{ a.status || '-' }}</span></div>
+                  <div class="detail-row" v-if="a.requester_display || a.requester_name"><span class="detail-label">申请人</span><span class="detail-value">{{ a.requester_display || a.requester_name }}</span></div>
+                  <div class="detail-row" v-if="a.comment"><span class="detail-label">审批意见</span><span class="detail-value">{{ a.comment }}</span></div>
                 </div>
               </template>
 
@@ -231,7 +232,7 @@
                   <div v-for="(log, idx) in taskLogs" :key="idx" class="log-line" :class="log.includes('SUCCESS')?'success':log.includes('ERROR')?'error':log.includes('WARN')?'warning':'info'">
                     {{ log }}
                   </div>
-                  <div v-if="taskLogs.length===0" class="empty-state" style="background:transparent;color:#9ca3af;">
+                  <div v-if="taskLogs.length===0" class="empty-state" style="background:transparent;color:#8398aa;">
                     <el-icon class="empty-icon"><Document /></el-icon>
                     <span class="empty-text">暂无日志</span>
                   </div>
@@ -246,7 +247,7 @@
                   <div class="detail-row"><span class="detail-label">节点</span><span class="detail-value">{{ selectedTask.node }}</span></div>
                   <div class="detail-row"><span class="detail-label">状态</span><span :class="['status-tag', statusClass(selectedTask.status)]">{{ selectedTask.status }}</span></div>
                 </div>
-                <el-button type="primary" @click="$router.push('/chat')">前往对话工作台 →</el-button>
+                <el-button type="primary" @click="$router.push('/chat')">前往对话工作台<el-icon style="margin-left:4px"><ArrowRight /></el-icon></el-button>
               </template>
             </div>
           </div>
@@ -263,15 +264,10 @@
 
       <!-- 右侧边栏 -->
       <aside class="runs-sidebar">
-        <div class="sidebar-card">
-          <div class="sidebar-title">任务状态分布</div>
+        <div class="sidebar-card" v-loading="loadingList">
+          <div class="sidebar-title"><el-icon style="margin-right:6px;color:#1677ff"><PieChart /></el-icon>任务状态分布</div>
           <div class="donut-chart-wrapper">
-            <div class="donut-chart" :style="{ background: taskDonutGradient }">
-              <div class="donut-center">
-                <div class="donut-value">{{ kpi.total }}</div>
-                <div class="donut-label">总任务</div>
-              </div>
-            </div>
+            <DonutChart :data="taskDonutData" :centerText="String(kpi.total)" centerSub="总任务" style="width:120px;height:120px;flex-shrink:0"/>
             <div class="donut-legend">
               <div class="legend-item"><span class="legend-dot primary"></span><span class="legend-label">进行中</span><span class="legend-value">{{ kpi.running }} ({{ kpi.runningRate }}%)</span></div>
               <div class="legend-item"><span class="legend-dot warning"></span><span class="legend-label">等待审批</span><span class="legend-value">{{ kpi.pending }} ({{ kpi.pendingRate }}%)</span></div>
@@ -281,8 +277,11 @@
           </div>
         </div>
 
-        <div class="sidebar-card">
-          <div class="sidebar-title">最近任务活动 <el-button link type="primary" @click="$router.push('/audit')">查看全部›</el-button></div>
+        <div class="sidebar-card" v-loading="loadingList">
+          <div class="sidebar-title">
+            <span style="display:inline-flex;align-items:center"><el-icon style="margin-right:6px;color:#1677ff"><Timer /></el-icon>最近任务活动</span>
+            <el-button link type="primary" @click="$router.push('/audit')">查看全部<el-icon style="margin-left:2px"><ArrowRight /></el-icon></el-button>
+          </div>
           <div class="activity-list">
             <div v-for="t in activeRows.slice(0,5)" :key="t.id" class="activity-item" @click="selectTask(t)">
               <div class="activity-info">
@@ -298,11 +297,11 @@
           <div class="sidebar-title">快捷操作</div>
           <div class="quick-actions-grid">
             <div class="quick-action-item" @click="$router.push('/chat')">
-              <el-icon class="quick-action-icon" style="color:#3b82f6"><Plus /></el-icon>
+              <el-icon class="quick-action-icon" style="color:#1677ff"><Plus /></el-icon>
               <span class="quick-action-label">新建任务</span>
             </div>
             <div class="quick-action-item" @click="refreshRuns">
-              <el-icon class="quick-action-icon" style="color:#10b981"><Refresh /></el-icon>
+              <el-icon class="quick-action-icon" style="color:#20b26b"><Refresh /></el-icon>
               <span class="quick-action-label">刷新数据</span>
             </div>
             <div class="quick-action-item" @click="$router.push('/approvals')">
@@ -310,7 +309,7 @@
               <span class="quick-action-label">待审批项</span>
             </div>
             <div class="quick-action-item" @click="$router.push('/audit')">
-              <el-icon class="quick-action-icon" style="color:#8b5cf6"><Notebook /></el-icon>
+              <el-icon class="quick-action-icon" style="color:#0e9cc7"><Notebook /></el-icon>
               <span class="quick-action-label">审计日志</span>
             </div>
           </div>
@@ -341,17 +340,21 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue';
+import { PieChart, Timer, VideoPause, Download, RefreshRight, InfoFilled, DataAnalysis, ArrowRight } from '@element-plus/icons-vue';
 import { api } from '../api';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import DonutChart from '../components/DonutChart.vue';
 import './Runs.scss';
 
 const mainTab = ref('tasks');
 const dateRange = ref<any>(null);
 const statusFilter = ref('');
 const taskSearch = ref('');
-const sortBy = ref('latest');
 const activeSubTab = ref('overview');
 const selectedTask = ref<any>(null);
+const loadingList = ref(false);
+const loadingDetail = ref(false);
+const refreshLoading = ref(false);
 
 const taskRows = ref<any[]>([]);
 const sessionRows = ref<any[]>([]);
@@ -372,10 +375,11 @@ function mapRunItem(item: any) {
   return {
     id: item.id || item.runId,
     session: String(item.session_id || item.id || ''),
-    title: item.session_title || item.title || (rawInput ? rawInput.slice(0, 30) : '任务'),
+    title: rawInput ? rawInput.slice(0, 30) : (item.title || '任务'),
     status: statusText(item.status),
     statusRaw: item.status,
     time: fmtTs(item.started_at || item.created_at || ''),
+    timeTs: item.started_at || item.created_at || '',
     node: item.host || item.node_name || '-',
     desc: rawInput.slice(0, 60) || '',
     runId: item.id,
@@ -394,6 +398,7 @@ function mapSessionItem(item: any) {
     title: item.title || '会话',
     status: item.status || '已创建',
     time: fmtTs(item.updated_at || item.created_at || ''),
+    timeTs: item.updated_at || item.created_at || '',
     node: item.node_name || '-',
     desc: item.summary || '',
     runId: item.last_run_id || item.runId,
@@ -426,17 +431,27 @@ const filteredTasks = computed(() => {
     const q = taskSearch.value.toLowerCase();
     list = list.filter(t => t.title.toLowerCase().includes(q) || t.session.toLowerCase().includes(q) || t.node.toLowerCase().includes(q));
   }
+  if (dateRange.value && dateRange.value.length === 2) {
+    const [start, end] = dateRange.value as Date[];
+    const startTs = new Date(start).getTime();
+    const endTs = new Date(end).getTime() + 24 * 3600 * 1000 - 1;
+    list = list.filter(t => {
+      const ts = t.timeTs ? new Date(t.timeTs).getTime() : new Date(t.time).getTime();
+      return !isNaN(ts) && ts >= startTs && ts <= endTs;
+    });
+  }
   return list;
 });
 
 /* ─── 步骤进度：根据原始状态码计算 el-steps active 值 ─── */
 const stepProgress = computed(() => {
   const raw = selectedTask.value?.statusRaw || selectedTask.value?.status || '';
+  // 步骤条：0意图识别 1任务拆解 2工具选择 3安全校验 4执行中 5总结生成
   const stepMap: Record<string, number> = {
     CREATED: 0, INPUT_CHECKING: 0, COLLECTING_CONTEXT: 0,
-    PLANNING: 1, SAFETY_CHECKING: 2, WAITING_APPROVAL: 3,
+    PLANNING: 2, SAFETY_CHECKING: 3, WAITING_APPROVAL: 3,
     APPROVED: 3, EXECUTING: 4, VERIFYING: 5,
-    RUNNING: 4, SUCCESS: 6, FAILED: 4, BLOCKED: 2, CANCELLED: 0, TIMEOUT: 0,
+    RUNNING: 4, SUCCESS: 6, FAILED: 4, BLOCKED: 3, CANCELLED: 0, TIMEOUT: 0,
   };
   return stepMap[raw] ?? 3;
 });
@@ -492,20 +507,24 @@ async function batchCancel() {
   try {
     await ElMessageBox.confirm(`确认终止 ${selectedTasks.value.size} 个任务？`, '批量终止', { type: 'warning' });
   } catch { return; }
-  let count = 0;
+  let successCount = 0;
+  let failCount = 0;
+  const failedIds: string[] = [];
   for (const tid of selectedTasks.value) {
     try {
       const t = taskRows.value.find(r => r.id === tid);
       if (t) await api.cancel(t.runId || t.id);
-      count++;
-    } catch { /* continue */ }
+      successCount++;
+    } catch { failCount++; failedIds.push(tid); }
   }
+  // 仅成功项更新本地状态；失败项保留原状态并继续选中，便于重试
+  const successIds = new Set<string>([...selectedTasks.value].filter(id => !failedIds.includes(id)));
   taskRows.value = taskRows.value.map(t => {
-    if (selectedTasks.value.has(t.id)) return { ...t, status: '已取消', statusRaw: 'CANCELLED' };
+    if (successIds.has(t.id)) return { ...t, status: '已取消', statusRaw: 'CANCELLED' };
     return t;
   });
-  selectedTasks.value = new Set();
-  ElMessage.success(`已终止 ${count} 个任务`);
+  selectedTasks.value = new Set(failedIds);
+  ElMessage.success(`成功 ${successCount} 条，失败 ${failCount} 条`);
 }
 
 function batchExport() {
@@ -540,13 +559,12 @@ const kpi = computed(() => {
   };
 });
 
-const taskDonutGradient = computed(() => {
-  const { runningRate, pendingRate, doneRate } = kpi.value;
-  const p1 = runningRate;
-  const p2 = p1 + pendingRate;
-  const p3 = p2 + doneRate;
-  return `conic-gradient(var(--primary) 0 ${p1}%,var(--orange) ${p1}% ${p2}%,var(--green) ${p2}% ${p3}%,var(--red) ${p3}% 100%)`;
-});
+const taskDonutData = computed(() => [
+  { name: '进行中', value: kpi.value.running, color: '#1677ff' },
+  { name: '等待审批', value: kpi.value.pending, color: '#f59e0b' },
+  { name: '已完成', value: kpi.value.done, color: '#20b26b' },
+  { name: '失败/终止', value: kpi.value.failed, color: '#f45050' }
+]);
 
 function statusClass(s: string) {
   if (s === '已完成' || s === 'SUCCESS' || s === '已批准') return 'tag-green';
@@ -576,6 +594,7 @@ async function selectTask(t: any) {
   const runId = t.id || t.runId;
   if (!runId) return;
 
+  loadingDetail.value = true;
   try {
     const [detailRes, stepsRes, invocationsRes, logsRes]: any[] = await Promise.allSettled([
       api.agentCore.runDetail(runId),
@@ -583,7 +602,6 @@ async function selectTask(t: any) {
       api.agentCore.runInvocations(runId),
       api.agentCore.runLogs(runId),
     ]);
-
     // 注意：axios 拦截器已做 r=>r.data 解包，所以 value 就是裸数据，不需要 .data
     if (detailRes.status === 'fulfilled' && detailRes.value) {
       taskDetailData.value = { ...t, ...detailRes.value };
@@ -616,21 +634,44 @@ async function selectTask(t: any) {
   } catch (e) {
     console.warn('加载任务详情失败:', e);
   }
+  finally { loadingDetail.value = false; }
+
+  // 加载该任务关联的审批记录（按 runId 过滤，避免显示其他任务的审批单）
+  try {
+    const approvalRes: any = await api.approvals(undefined, runId);
+    pendingApprovals.value = Array.isArray(approvalRes?.data) ? approvalRes.data
+      : Array.isArray(approvalRes) ? approvalRes : [];
+  } catch { /* keep empty */ }
 }
 
 async function cancelTask() {
   if (!selectedTask.value) return;
   const id = selectedTask.value.id || selectedTask.value.runId;
-  try { await api.cancel(id); } catch { /* ignore */ }
+  const prev = { status: selectedTask.value.status, statusRaw: selectedTask.value.statusRaw };
+  try { await api.cancel(id); }
+  catch {
+    selectedTask.value.status = prev.status;
+    selectedTask.value.statusRaw = prev.statusRaw;
+    ElMessage.error('取消失败');
+    return;
+  }
   selectedTask.value.status = '已取消';
   selectedTask.value.statusRaw = 'CANCELLED';
-  ElMessage.info('任务已终止');
+  ElMessage.success('任务已终止');
 }
 
 async function retryTask() {
   if (!selectedTask.value) return;
   const id = selectedTask.value.id || selectedTask.value.runId;
-  try { await api.retry(id); } catch { /* ignore */ }
+  const prev = { status: selectedTask.value.status, statusRaw: selectedTask.value.statusRaw, done: selectedTask.value.done };
+  try { await api.retry(id); }
+  catch {
+    selectedTask.value.status = prev.status;
+    selectedTask.value.statusRaw = prev.statusRaw;
+    selectedTask.value.done = prev.done;
+    ElMessage.error('重试失败');
+    return;
+  }
   selectedTask.value.status = '进行中';
   selectedTask.value.statusRaw = 'RUNNING';
   selectedTask.value.done = 0;
@@ -676,11 +717,9 @@ function showTimeline() {
   timelineVisible.value = true;
 }
 
-function loadMore() {
-  refreshRuns();
-}
-
 async function refreshRuns() {
+  loadingList.value = true;
+  refreshLoading.value = true;
   try {
     const [runsRes, sessionsRes]: any[] = await Promise.all([
       api.runs(),
@@ -694,11 +733,13 @@ async function refreshRuns() {
     sessionRows.value = sessList.map(mapSessionItem);
 
     currentPage.value = 1;
-    if (activeRows.value.length > 0) {
-      selectTask(activeRows.value[0]);
-    }
-  } catch { /* keep existing data */ }
-  ElMessage.success('数据已刷新');
+  } catch {
+    ElMessage.error('刷新失败，已显示缓存数据');
+  }
+  finally {
+    loadingList.value = false;
+    refreshLoading.value = false;
+  }
 }
 
 // 监听 tab 切换时重置选中项
@@ -712,6 +753,7 @@ async function refreshRuns() {
 });
 
 onMounted(async () => {
+  loadingList.value = true;
   try {
     const [runsRes, sessionsRes, approvalRes]: any[] = await Promise.all([
       api.runs(),
@@ -727,6 +769,7 @@ onMounted(async () => {
 
     pendingApprovals.value = Array.isArray(approvalRes?.data) ? approvalRes.data : Array.isArray(approvalRes) ? approvalRes : [];
   } catch { /* keep empty */ }
+  finally { loadingList.value = false; }
   if (activeRows.value.length > 0) {
     selectTask(activeRows.value[0]);
   }
